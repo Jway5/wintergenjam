@@ -2,17 +2,18 @@
 // and sends snapshots 20 times a second; the others send their inputs. Rooms are found by a
 // short code, so the game works from a static page without its own server.
 
-import { HEROES } from '../sim/heroes.js';
+import { HEROES, GIFT_IDS } from '../sim/heroes.js';
 import { MAP } from '../sim/map.js';
 import { clamp } from '../sim/geom.js';
-import { Match, botRoster, presentEvent } from '../game.js';
+import { Match, botRoster, presentEvent, pickSky } from '../game.js';
 import { Bot } from '../ai/bot.js';
 
-const PROTO = 2;
+const PROTO = 3;
 const PREFIX = 'packroll-v' + PROTO + '-';
 const SNAP_EVERY = 3;
 const PHASES = ['countdown', 'play', 'goal', 'over'];
-const KINDS = ['snow', 'pellet', 'skipper', 'boulder', 'icicle', 'freeze', 'jingle', 'bomb', 'hook'];
+const KINDS = ['snow', 'pellet', 'skipper', 'boulder', 'icicle', 'freeze', 'jingle', 'bomb', 'hook', 'drift', 'sap', 'curve', 'splash', 'cannon'];
+const ZONES = ['wall', 'fire', 'drift', 'cannon'];
 const ABS = ['basic', 'special', 'extra'];
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -176,13 +177,13 @@ export class Net {
     const roster = botRoster(s.teamSize, s.level, picks);
     this.evBuf = [];
     const match = new Match({
-      roster, renderer: app.renderer, hud: app.hud, input: app.input, goalsToWin: s.goals,
+      roster, renderer: app.renderer, hud: app.hud, input: app.input, goalsToWin: s.goals, sky: pickSky(s.sky),
       onEvents: (evs) => { for (const e of evs) if (e.e !== 'cast' && e.e !== 'warm') this.evBuf.push(e); },
       onEnd: (w) => { this.broadcast(this.snapshot(w, true)); this.broadcast({ t: 'end' }); app.showResults(w); },
     });
     match.onTick = (w) => { if (w.tick % SNAP_EVERY === 0) this.broadcast(this.snapshot(w, w.tick % 30 === 0)); };
     this.match = match;
-    const start = { t: 'start', goals: s.goals, roster: roster.map((r) => ({ id: r.id, name: r.name, team: r.team, hero: r.hero, bot: !!r.bot })) };
+    const start = { t: 'start', goals: s.goals, sky: match.sky, roster: roster.map((r) => ({ id: r.id, name: r.name, team: r.team, hero: r.hero, bot: !!r.bot })) };
     for (const p of this.players) if (p.conn && p.conn.open) p.conn.send({ ...start, you: p.id });
     app.beginMatch(match);
     // keep simulating while this tab is hidden
@@ -210,14 +211,16 @@ export class Net {
       b: [r2(b.x), r2(b.y), r2(b.vx), r2(b.vy), r2(b.r), b.frozenT, b.lockT, b.active ? 1 : 0, b.lastTeam],
       p: w.players.map((p) => [
         p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.face), r2(p.vx), r2(p.vy), Math.round(p.hp * 10) / 10,
-        (p.alive ? 1 : 0) | (p.charging ? 2 : 0) | (p.frozen ? 4 : 0) | (p.dash ? 8 : 0) | (p.reflectT > 0 ? 16 : 0) | (p.invulnT > 0 ? 32 : 0) | (p.hasteT > 0 ? 64 : 0) | (p.slowT > 0 ? 128 : 0),
+        (p.alive ? 1 : 0) | (p.charging ? 2 : 0) | (p.frozen ? 4 : 0) | (p.dash ? 8 : 0) | (p.reflectT > 0 ? 16 : 0) | (p.invulnT > 0 ? 32 : 0) | (p.hasteT > 0 ? 64 : 0) | (p.slowT > 0 ? 128 : 0) | (p.stealthT > 0 ? 256 : 0) | (p.shieldT > 0 ? 512 : 0) | (p.rootT > 0 ? 1024 : 0),
         p.respawnT, p.charge, p.cast ? [ABS.indexOf(p.cast.ab), p.cast.t, p.cast.T] : 0,
         p.cd.basic, p.cd.special, p.cd.extra, Math.min(99, w.tick - p.lastThrow), Math.min(99, w.tick - p.hitTick), p.stunT,
         p.leap ? [r2(p.leap.x1), r2(p.leap.y1)] : 0,
+        p.gift ? [GIFT_IDS.indexOf(p.gift), p.giftT] : 0,
       ]),
       q: w.projectiles.map((q) => [q.id, KINDS.indexOf(q.kind), q.owner, q.team, r2(q.x), r2(q.y), r2(q.z), r2(q.vx), r2(q.vy), r2(q.r), r2(q.c), r2(q.dist), q.lob ? [r2(q.lob.x1), r2(q.lob.y1), q.lob.t, q.lob.T] : 0]),
-      z: w.zones.map((z) => [z.id, z.kind === 'wall' ? 0 : 1, r2(z.x), r2(z.y), r2(z.ang || 0), z.hw || 0, z.hh || 0, z.r || 0, z.team, z.life, z.maxLife, z.hp || 0]),
+      z: w.zones.map((z) => [z.id, ZONES.indexOf(z.kind), r2(z.x), r2(z.y), r2(z.ang || 0), z.hw || 0, z.hh || 0, z.r || 0, z.team, z.life, z.maxLife, z.hp || 0, z.next || 0]),
       u: w.pickups.map((k) => k.t),
+      i: [w.gift.i, w.gift.t],
       e: this.evBuf,
     };
     if (withStats) m.s = w.players.map((p) => [p.id, p.stats.k, p.stats.d, p.stats.a, Math.round(p.stats.dmg), Math.round(p.stats.heal), Math.round(p.stats.push), p.stats.goals]);
@@ -289,6 +292,7 @@ class NetClient {
     const w = this.world = {
       tick: 0, players: [], byId: new Map(), projectiles: [], zones: [],
       pickups: MAP.pickups.map((p, i) => ({ id: i, x: p.x, y: p.y, t: 999 })),
+      gift: { i: 0, x: MAP.gifts[0].x, y: MAP.gifts[0].y, t: 999 },
       ball: { x: 0, y: 0, vx: 0, vy: 0, r: 1.3, frozenT: 0, lockT: 0, active: true, lastTeam: -1 },
       score: [0, 0], goalsToWin: start.goals, timeLeft: 0, phase: 'countdown', phaseT: 180, overtime: false, winner: -1, lastGoalTeam: -1, events: [],
     };
@@ -298,14 +302,14 @@ class NetClient {
       const p = {
         id: r.id, name: r.name, team: r.team, hero, bot: r.bot, x: sp.x, y: sp.y, z: 0, face: r.team ? Math.PI : 0, vx: 0, vy: 0,
         spawn: sp, hp: hero.hp, alive: true, respawnT: 0, charging: false, charge: 0, cast: null, cd: { basic: 0, special: 0, extra: 0 },
-        lastThrow: -999, hitTick: -999, throwC: 0, frozen: false, stunT: 0, slowT: 0, hasteT: 0, invulnT: 0, reflectT: 0, dash: null, leap: null,
+        lastThrow: -999, hitTick: -999, throwC: 0, frozen: false, stunT: 0, slowT: 0, hasteT: 0, invulnT: 0, reflectT: 0, stealthT: 0, shieldT: 0, rootT: 0, gift: null, giftT: 0, dash: null, leap: null,
         stats: { k: 0, d: 0, a: 0, dmg: 0, heal: 0, push: 0, goals: 0 }, fresh: true,
       };
       w.players.push(p); w.byId.set(p.id, p);
     }
     this.projs = new Map();
     this.snapAt = performance.now(); this.snapDt = SNAP_EVERY / 60; this.sendT = 0; this.ended = false;
-    this.R.reset();
+    this.R.reset(start.sky);
     this.hud.begin(w, this.meId);
   }
 
@@ -331,11 +335,13 @@ class NetClient {
       p.z = a[3]; p.face = a[4]; p.vx = a[5]; p.vy = a[6]; p.hp = a[7];
       p.charging = !!(f & 2); p.frozen = !!(f & 4); p.dash = f & 8 ? { dx: Math.cos(p.face), dy: Math.sin(p.face) } : null;
       p.reflectT = f & 16 ? 1 : 0; p.invulnT = f & 32 ? 1 : 0; p.hasteT = f & 64 ? 1 : 0; p.slowT = f & 128 ? 1 : 0;
+      p.stealthT = f & 256 ? 1 : 0; p.shieldT = f & 512 ? 1 : 0; p.rootT = f & 1024 ? 1 : 0;
       p.respawnT = a[9]; p.charge = a[10];
       const c = a[11];
       p.cast = c ? { ab: ABS[c[0]], id: c[0] === 0 ? 'snow' : p.hero[ABS[c[0]]].id, t: c[1], T: c[2] } : null;
       p.cd.basic = a[12]; p.cd.special = a[13]; p.cd.extra = a[14];
       p.lastThrow = m.k - a[15]; p.hitTick = m.k - a[16]; p.stunT = a[17];
+      p.gift = a[19] ? GIFT_IDS[a[19][0]] : null; p.giftT = a[19] ? a[19][1] : 0;
       p.leap = a[18] ? { x1: a[18][0], y1: a[18][1] } : null;
     }
     const seen = new Set();
@@ -349,7 +355,8 @@ class NetClient {
     }
     for (const id of this.projs.keys()) if (!seen.has(id)) this.projs.delete(id);
     w.projectiles = [...this.projs.values()];
-    w.zones = m.z.map((a) => ({ id: a[0], kind: a[1] ? 'fire' : 'wall', x: a[2], y: a[3], ang: a[4], hw: a[5], hh: a[6], r: a[7], team: a[8], life: a[9], maxLife: a[10], hp: a[11] }));
+    w.zones = m.z.map((a) => ({ id: a[0], kind: ZONES[a[1]] || 'wall', x: a[2], y: a[3], ang: a[4], hw: a[5], hh: a[6], r: a[7], team: a[8], life: a[9], maxLife: a[10], hp: a[11], next: a[12], rate: 42 }));
+    w.gift.i = m.i[0]; w.gift.t = m.i[1]; w.gift.x = MAP.gifts[m.i[0]].x; w.gift.y = MAP.gifts[m.i[0]].y;
     m.u.forEach((t, i) => { if (w.pickups[i]) w.pickups[i].t = t; });
     if (m.s) for (const a of m.s) { const p = w.byId.get(a[0]); if (p) { const s = p.stats; s.k = a[1]; s.d = a[2]; s.a = a[3]; s.dmg = a[4]; s.heal = a[5]; s.push = a[6]; s.goals = a[7]; } }
     if (m.e) for (const e of m.e) presentEvent(e, w, this.R, this.hud, this.meId, false);

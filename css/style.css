@@ -50,7 +50,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0.1em 0.45em; margin: 0 
 .tag { font-size: 1.3em; font-weight: 700; text-shadow: 0 2px 6px rgba(5, 15, 40, 0.9); }
 .menucol { display: flex; flex-direction: column; gap: 0.8em; align-items: stretch; min-width: 22em; }
 .menucol .row .btn { flex: 1; }
-.opts { display: flex; gap: 1.3em; flex-wrap: wrap; justify-content: center; align-items: flex-end; background: var(--panel); border: 2px solid var(--line); border-radius: 1.1em; padding: 1em 1.4em; text-align: left; }
+.opts { display: flex; gap: 1.3em; flex-wrap: wrap; justify-content: center; align-items: flex-end; background: var(--panel); border: 2px solid var(--line); border-radius: 1.1em; padding: 1em 1.4em; text-align: left; max-width: min(96vw, 62em); }
 .foot { font-size: 0.8em; opacity: 0.75; text-shadow: 0 1px 4px rgba(5, 15, 40, 0.9); }
 
 .dialog { background: var(--panel); border: 2px solid var(--line); border-radius: 1.3em; padding: 1.6em 2em; display: flex; flex-direction: column; gap: 0.9em; align-items: center; min-width: 22em; max-width: min(94vw, 34em); box-shadow: 0 1.2em 3em rgba(0, 0, 0, 0.45); text-align: center; }
@@ -73,8 +73,8 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0.1em 0.45em; margin: 0 
 .roomcode { text-align: right; line-height: 1.1; }
 .roomcode b { font-size: 1.9em; letter-spacing: 0.18em; color: var(--gold); margin-left: 0.3em; user-select: text; -webkit-user-select: text; }
 .roomcode small { display: block; opacity: 0.7; }
-.sbody { flex: 1; display: grid; grid-template-columns: 23em 1fr 17em; gap: 1em; padding: 1em; min-height: 0; }
-.grid { display: grid; grid-template-columns: repeat(2, 1fr); grid-auto-rows: 1fr; gap: 0.6em; }
+.sbody { flex: 1; display: grid; grid-template-columns: 27em 1fr 16em; gap: 1em; padding: 1em; min-height: 0; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 0.6em; }
 .card { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.05em; padding: 0.3em 0.3em 0.5em; background: linear-gradient(#27407a, #1a2c58); border: 2px solid var(--line); border-radius: 0.9em; color: var(--snow); cursor: pointer; font-family: var(--font); transition: transform 0.08s, border-color 0.1s; overflow: hidden; min-height: 0; }
 .card canvas { width: auto !important; height: 72% !important; max-height: 8em; aspect-ratio: 1; }
 .card b { font-size: 1.15em; }
@@ -165,7 +165,7 @@ table.sb i { font-style: normal; opacity: 0.55; font-size: 0.85em; }
 .rp .dead { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.4em; }
 .rp.down { background: rgba(10, 16, 34, 0.9); } .rp.down canvas { opacity: 0.25; filter: grayscale(1); }
 
-.feed { position: absolute; top: 0.9em; right: 1em; display: flex; flex-direction: column; gap: 0.3em; align-items: flex-end; }
+.feed { position: absolute; top: 5.4em; right: 1em; display: flex; flex-direction: column; gap: 0.3em; align-items: flex-end; }
 .fl { background: var(--panel); border: 1px solid var(--line); border-radius: 0.6em; padding: 0.3em 0.7em; font-size: 0.9em; animation: slidein 0.2s; transition: opacity 0.5s; }
 .fl.out { opacity: 0; } .fl span { opacity: 0.75; margin: 0 0.25em; }
 
@@ -179,7 +179,7 @@ table.sb i { font-style: normal; opacity: 0.55; font-size: 0.85em; }
 .announce.goal .big { font-size: 7em; }
 .announce.goal.t0 .big { color: var(--aurora); } .announce.goal.t1 .big { color: var(--ember); }
 
-.hud-bottom { position: absolute; bottom: 0.9em; left: 50%; transform: translateX(-50%); }
+.stack { position: absolute; bottom: 0.9em; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 0.5em; width: max-content; }
 .mebar { display: flex; align-items: flex-end; gap: 1.2em; background: var(--panel); border: 2px solid var(--line); border-radius: 1.1em; padding: 0.6em 0.9em; box-shadow: 0 0.4em 1em rgba(0, 0, 0, 0.3); }
 .who { display: flex; align-items: center; gap: 0.7em; }
 .who canvas { flex: none; width: 4.2em !important; height: 4.2em !important; background: rgba(191, 228, 247, 0.16); border-radius: 0.8em; }
@@ -202,7 +202,7 @@ table.sb i { font-style: normal; opacity: 0.55; font-size: 0.85em; }
 .slot.charging.full { border-color: var(--gold); box-shadow: inset 0 -4.3em 0 rgba(255, 217, 94, 0.35), 0 0 0.9em var(--gold); }
 
 .minimap { position: absolute; right: 0.9em; bottom: 0.9em; width: 17em; height: auto; background: var(--panel); border: 2px solid var(--line); border-radius: 0.9em; padding: 0.3em; }
-.hint { position: absolute; left: 50%; bottom: 9.3em; transform: translateX(-50%); background: var(--panel); border: 2px solid var(--gold); border-radius: 0.9em; padding: 0.6em 1.2em; text-align: center; font-size: 1.15em; animation: slidein 0.4s; white-space: nowrap; }
+.hint { background: var(--panel); border: 2px solid var(--gold); border-radius: 0.9em; padding: 0.6em 1.2em; text-align: center; font-size: 1.15em; animation: risein 0.4s; }
 .hint span { font-size: 0.8em; opacity: 0.8; }
 .respawn { position: absolute; top: 42%; left: 50%; transform: translateX(-50%); background: var(--panel); border: 2px solid var(--line); border-radius: 0.9em; padding: 0.6em 1.4em; font-size: 1.3em; }
 .respawn b { color: var(--gold); font-size: 1.4em; }
@@ -211,6 +211,7 @@ table.sb i { font-style: normal; opacity: 0.55; font-size: 0.85em; }
 .keys b { background: rgba(233, 242, 253, 0.9); color: var(--ink); padding: 0 0.35em; border-radius: 0.3em; }
 
 @keyframes pop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes risein { from { transform: translateY(0.8em); opacity: 0; } }
 @keyframes slidein { from { transform: translateX(-50%) translateY(0.8em); opacity: 0; } }
 .fl { animation-name: feedin; } @keyframes feedin { from { transform: translateX(1.2em); opacity: 0; } }
 @keyframes pulse { 50% { opacity: 0.45; } }
@@ -223,3 +224,20 @@ table.sb i { font-style: normal; opacity: 0.55; font-size: 0.85em; }
 .ballarrow.t0 { border-color: var(--aurora); } .ballarrow.t1 { border-color: var(--ember); }
 .ballarrow span { position: absolute; inset: -0.9em; display: block; }
 .ballarrow span::after { content: ""; position: absolute; right: -0.2em; top: 50%; margin-top: -0.55em; border: 0.55em solid transparent; border-left: 0.8em solid #fff; filter: drop-shadow(0 0 2px var(--ink)); }
+
+/* ball lane, power-up, alert, tips */
+.mid { display: flex; flex-direction: column; align-items: center; gap: 0.35em; }
+.lane { position: relative; width: 78%; height: 0.75em; border-radius: 1em; background: linear-gradient(90deg, var(--aurora), rgba(230, 240, 252, 0.85) 32%, rgba(230, 240, 252, 0.85) 68%, var(--ember)); border: 2px solid var(--ink); box-shadow: 0 0.2em 0.5em rgba(0, 0, 0, 0.35); }
+.lane::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(16, 28, 56, 0.45); }
+.lane i { display: none; }
+.lane span { position: absolute; top: 50%; width: 1.5em; height: 1.5em; margin: -0.75em 0 0 -0.75em; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #a9c6ea); border: 2px solid var(--ink); transition: opacity 0.2s; }
+.lane span.t0 { box-shadow: 0 0 0 2px var(--aurora); } .lane span.t1 { box-shadow: 0 0 0 2px var(--ember); }
+.lane.off span { opacity: 0; }
+.buff { display: flex; align-items: center; gap: 0.6em; background: var(--panel); border: 2px solid var(--gold); border-radius: 0.8em; padding: 0.3em 0.9em 0.3em 0.4em; animation: risein 0.25s; }
+.buff b { display: block; white-space: nowrap; } .buff i { display: block; width: 9em; height: 0.4em; border-radius: 1em; background: rgba(10, 16, 34, 0.9); overflow: hidden; margin-top: 0.2em; } .buff u { display: block; height: 100%; background: var(--gold); }
+.alert { position: absolute; top: 6.4em; left: 50%; transform: translateX(-50%); padding: 0.25em 1.1em; border-radius: 1em; font-weight: 900; letter-spacing: 0.05em; text-transform: uppercase; animation: pulse 0.8s infinite; color: var(--ink); }
+.alert.bad { background: var(--bad); color: #fff; } .alert.good { background: var(--gold); }
+.hint { max-width: min(90vw, 44em); }
+.hint .tip { font-size: 0.95em; line-height: 1.5; } .hint .tip b { color: var(--gold); }
+b.gold { color: var(--gold); }
+.announce { top: 24%; }

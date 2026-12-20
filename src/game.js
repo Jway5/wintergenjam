@@ -9,11 +9,14 @@ import { applyEvent } from './render/events.js';
 import { sfx, setIntensity } from './audio.js';
 import { len } from './sim/geom.js';
 
+export const SKIES = ['day', 'dusk', 'night'];
+export function pickSky(want) { return SKIES.includes(want) ? want : SKIES[(Math.random() * SKIES.length) | 0]; }
+
 export const BOT_NAMES = ['Frostbite', 'Mittens', 'Slushy', 'Icicle', 'Blizz', 'Sleet', 'Flurry', 'Cocoa', 'Mogul', 'Yule', 'Toboggan', 'Nippy', 'Drift', 'Powder', 'Shiver', 'Glacier', 'Tinsel', 'Pom-Pom'];
 
 // roster: [{name, team, hero, bot, level, id?, local?}]
 export class Match {
-  constructor({ roster, seed, renderer, hud, input, onEnd, demo = false, onEvents = null, goalsToWin, matchTicks }) {
+  constructor({ roster, seed, renderer, hud, input, onEnd, demo = false, onEvents = null, goalsToWin, matchTicks, sky }) {
     this.R = renderer; this.hud = hud; this.input = input; this.onEnd = onEnd; this.demo = demo; this.onEvents = onEvents;
     this.world = new World({ seed: seed ?? ((Math.random() * 1e9) | 0), goalsToWin, matchTicks });
     this.bots = [];
@@ -28,7 +31,9 @@ export class Match {
     this.acc = 0;
     this.ended = false;
     this.endT = 0;
-    renderer.reset();
+    this.sky = sky || 'day';
+    this.slowmo = 0;
+    renderer.reset(this.sky);
     if (hud) hud.begin(this.world, this.meId);
   }
 
@@ -37,7 +42,10 @@ export class Match {
   // Advance by real time; returns the interpolation factor for rendering.
   update(dt) {
     const w = this.world;
-    this.acc += Math.min(dt, 0.1);
+    dt = Math.min(dt, 0.1);
+    // a short slow motion when a goal falls (not in multiplayer, where the host keeps real time)
+    if (this.slowmo > 0) { this.slowmo -= dt; dt *= 0.28; }
+    this.acc += dt;
     let steps = 0;
     while (this.acc >= DT && steps < 5) {
       this.acc -= DT; steps++;
@@ -60,7 +68,10 @@ export class Match {
     return this.acc / DT;
   }
 
-  handle(e) { presentEvent(e, this.world, this.R, this.hud, this.meId, this.demo); }
+  handle(e) {
+    if (e.e === 'goal' && !this.onEvents && !this.demo) this.slowmo = 0.95;
+    presentEvent(e, this.world, this.R, this.hud, this.meId, this.demo);
+  }
 
   frame(dt) {
     const alpha = this.update(dt);
@@ -80,7 +91,7 @@ export function presentEvent(e, w, R, hud, meId, quiet) {
   const pan = (x) => Math.max(-1, Math.min(1, ((x ?? cam.x) - cam.x) / 14));
   const gain = (x, y) => { const d = len((x ?? cam.x) - cam.x, (y ?? cam.y) - cam.y); return d > 26 ? 0 : 1 / (1 + d * d * 0.012); };
   const g = gain(e.x, e.y), p = pan(e.x);
-  if (g <= 0 && e.e !== 'goal' && e.e !== 'over' && e.e !== 'kill' && e.e !== 'go' && e.e !== 'overtime') return;
+  if (g <= 0 && e.e !== 'giftspawn' && e.e !== 'goal' && e.e !== 'over' && e.e !== 'kill' && e.e !== 'go' && e.e !== 'overtime') return;
   const me = w.byId.get(meId);
   switch (e.e) {
     case 'fire': {
@@ -91,6 +102,7 @@ export function presentEvent(e, w, R, hud, meId, quiet) {
       else if (e.a === 'wall') sfx.wall(p, g);
       else if (e.a === 'reflect') sfx.reflect(p, g);
       else if (e.a === 'campfire') sfx.heal(p, g);
+      else if (e.a === 'howl' || e.a === 'cannon' || e.a === 'dive' || e.a === 'bubble') { /* own sounds below */ }
       else if (e.a !== 'slam') sfx.throw(p, g, 0.8);
       break;
     }
@@ -104,8 +116,19 @@ export function presentEvent(e, w, R, hud, meId, quiet) {
     case 'slam': sfx.slam(p, g); break;
     case 'boom': case 'land': sfx.boom(p, g * (e.e === 'land' ? 0.6 : 1)); break;
     case 'reflect': sfx.reflect(p, g); break;
+    case 'howl': sfx.howl(p, g); break;
+    case 'build': sfx.wall(p, g); break;
+    case 'shot': sfx.throw(p, g * 0.7, 0.4); break;
+    case 'dive': sfx.whoosh(p, g * (me && e.id !== meId && w.byId.get(e.id) && w.byId.get(e.id).team !== me.team ? 0.4 : 1)); break;
+    case 'bubble': sfx.bubble(p, g); break;
+    case 'unshield': if (e.broken) sfx.pop(p, g); break;
+    case 'splash': sfx.splash(p, g); break;
+    case 'drift': sfx.wall(p, g); break;
+    case 'root': sfx.squelch(p, g); break;
     case 'heal': if (e.a > 0.5) sfx.heal(p, g); break;
     case 'cocoa': if (e.id === meId) sfx.cocoa(); break;
+    case 'gift': sfx.gift(p, e.id === meId ? 1 : g * 0.6); break;
+    case 'giftspawn': sfx.jingle(p, Math.max(0.25, g)); break;
     case 'ballfreeze': sfx.freeze(p, g * 1.2); break;
     case 'smash': sfx.crush(p, g); break;
     case 'kill': if (e.id === meId) sfx.death(); else if (e.by === meId) sfx.kill(true); else if (g > 0.2) sfx.kill(false); break;

@@ -3,6 +3,7 @@
 
 import { MAP, HALF_W, HALF_H, GOAL_HALF, GOAL_DEPTH } from '../sim/map.js';
 import { YS, ZS, TEAM, mix, shade, rgba, ellipse, hash } from './view.js';
+import { drawHero } from './puppet.js';
 
 export const G = 40;             // ground canvas pixels per world unit
 export const GX = 44, GY = 26;   // world offset of the ground canvas origin
@@ -219,7 +220,7 @@ function forest() {
   for (let row = 0; row < 4; row++) {
     for (let x = -42; x <= 42; x += 2.3) {
       const jx = (hash(n * 2.1 + row) - 0.5) * 1.6, jy = (hash(n * 4.3 + row) - 0.5) * 1.0;
-      add(x + jx + (row % 2) * 1.1, -HALF_H - 1.4 - row * 1.7 + jy);
+      add(x + jx + (row % 2) * 1.1, -HALF_H - 4.2 - row * 1.7 + jy);
       add(x + jx + (row % 2) * 1.1, HALF_H + 2.4 + row * 1.5 + jy, 0.36 + row * 0.1);
     }
   }
@@ -255,6 +256,18 @@ export function buildProps() {
     for (const sy of [-1, 1]) props.push({ kind: 'goalwall', team, x: sx * (HALF_W + GOAL_DEPTH / 2 + 0.6), y: sy * (GOAL_HALF + 0.45), box: { x: sx * (HALF_W + GOAL_DEPTH / 2 + 0.6), y: sy * (GOAL_HALF + 0.45), hw: GOAL_DEPTH / 2 - 0.35, hh: 0.45, ang: 0 } });
   }
   for (const t of forest()) props.push(t);
+  // wooden fence along the long sides, spectators behind the far one
+  for (let i = 0; i < 18; i++) {
+    const x = -21.6 + i * 2.4;
+    props.push({ kind: 'fence', x: x + 1.2, y: -HALF_H - 0.3, x0: x, x1: x + 2.4, decor: true });
+    props.push({ kind: 'fence', x: x + 1.2, y: HALF_H + 0.45, x0: x, x1: x + 2.4, decor: true, low: true });
+  }
+  const crowd = ['pip', 'hazel', 'fenna', 'hoot', 'sunny', 'mika', 'bucky', 'lumi', 'knut', 'greta'];
+  for (let row = 0; row < 2; row++) for (let i = 0; i < 25; i++) {
+    const n = row * 40 + i, x = -20.8 + i * 1.72 + row * 0.8 + (hash(n * 3.3) - 0.5) * 0.5;
+    if (hash(n * 7.7) < 0.14) continue;
+    props.push({ kind: 'fan', x, y: -HALF_H - 1.2 - row * 1.15, hero: crowd[(hash(n * 5.1) * crowd.length) | 0], team: x < -2 ? 0 : x > 2 ? 1 : n % 2, n, decor: true });
+  }
   for (const pr of props) pr.sortY = pr.y + (pr.sortBias || 0);
   return props;
 }
@@ -299,7 +312,7 @@ function drawTree(c, w, h, u, variant) {
 }
 
 function drawRock(c, w, h, u, r) {
-  const cx = w / 2, base = h - u * 0.15;
+  const cx = w / 2, base = h - r * u * 0.3;
   const pts = [[-1, 0], [-0.82, -0.75], [-0.3, -1.12], [0.35, -1.0], [0.9, -0.55], [1, 0], [0.5, 0.22], [-0.5, 0.22]];
   c.beginPath(); pts.forEach(([x, y], i) => { const X = cx + x * r * u, Y = base + y * r * u * 0.95; i ? c.lineTo(X, Y) : c.moveTo(X, Y); }); c.closePath();
   const g = c.createLinearGradient(cx - r * u, 0, cx + r * u, 0);
@@ -341,7 +354,35 @@ export function drawBox3D(ctx, cam, b, height, top, side, edge, alpha = 1) {
   return P;
 }
 
-export function drawProp(ctx, cam, sprites, pr, time) {
+function drawFence(ctx, cam, pr, u) {
+  const h = pr.low ? 0.5 : 0.85, xa = cam.X(pr.x0), xb = cam.X(pr.x1), y = cam.Y(pr.y);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const rail = (z) => {
+    const Y = cam.Y(pr.y, z);
+    ctx.strokeStyle = '#3f2a1c'; ctx.lineWidth = u * 0.17; ctx.beginPath(); ctx.moveTo(xa, Y); ctx.lineTo(xb, Y); ctx.stroke();
+    ctx.strokeStyle = '#94633f'; ctx.lineWidth = u * 0.1; ctx.stroke();
+    ctx.strokeStyle = '#f6fbff'; ctx.lineWidth = u * 0.06; ctx.beginPath(); ctx.moveTo(xa + u * 0.2, Y - u * 0.07); ctx.lineTo(xb - u * 0.2, Y - u * 0.07); ctx.stroke();
+  };
+  rail(h * 0.42); rail(h * 0.85);
+  const top = cam.Y(pr.y, h + 0.12);
+  ctx.strokeStyle = '#3f2a1c'; ctx.lineWidth = u * 0.28; ctx.beginPath(); ctx.moveTo(xa, y); ctx.lineTo(xa, top); ctx.stroke();
+  ctx.strokeStyle = '#80543a'; ctx.lineWidth = u * 0.19; ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ellipse(ctx, xa, top - u * 0.1, u * 0.2, u * 0.11); ctx.fill();
+  // snow piled against the foot
+  ctx.fillStyle = '#f3f9ff';
+  for (let k = 0; k < 4; k++) { const X = xa + (xb - xa) * (k + 0.5) / 4; ellipse(ctx, X, y + u * 0.04, u * (0.42 + hash(pr.x0 * 3 + k) * 0.16), u * (0.15 + hash(pr.x0 + k * 5) * 0.06)); ctx.fill(); }
+  if (!pr.low && Math.round((pr.x0 + 21.6) / 2.4) % 2 === 0) {
+    // pole and cable of the string lights
+    const pt = cam.Y(pr.y, 1.75);
+    ctx.strokeStyle = '#3f2a1c'; ctx.lineWidth = u * 0.12; ctx.beginPath(); ctx.moveTo(xa, top); ctx.lineTo(xa, pt); ctx.stroke();
+    ctx.strokeStyle = 'rgba(25,35,60,0.85)'; ctx.lineWidth = Math.max(1, u * 0.035);
+    const xc = cam.X(pr.x0 + 4.8);
+    if (pr.x0 < 19) { ctx.beginPath(); for (let k = 0; k <= 12; k++) { const X = xa + (xc - xa) * k / 12, Y = cam.Y(pr.y, 1.72 - Math.sin(k / 12 * Math.PI) * 0.42); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.stroke(); }
+  }
+}
+
+// cheer: [excitement of team 0, team 1], 0..1
+export function drawProp(ctx, cam, sprites, pr, time, cheer) {
   const u = cam.scale, x = cam.X(pr.x), y = cam.Y(pr.y);
   switch (pr.kind) {
     case 'tree': {
@@ -355,7 +396,7 @@ export function drawProp(ctx, cam, sprites, pr, time) {
     case 'rock': {
       const w = u * pr.r * 2.4, h = u * pr.r * 2.2;
       const sp = sprites.get('rock' + pr.r, u, w, h, (c, W, H) => drawRock(c, W, H, u, pr.r));
-      ctx.drawImage(sp, x - w / 2, y - h + u * 0.15 + pr.r * u * 0.25);
+      ctx.drawImage(sp, x - w / 2, y - h + pr.r * u * 0.62);
       break;
     }
     case 'tower': {
@@ -486,6 +527,24 @@ export function drawProp(ctx, cam, sprites, pr, time) {
       ctx.fillStyle = '#ffe9b0'; ctx.strokeStyle = '#3d2c22'; ctx.lineWidth = Math.max(1.5, u * 0.05);
       ctx.beginPath(); ctx.roundRect(x - u * 0.17, y - hgt - u * 0.2, u * 0.34, u * 0.4, u * 0.06); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#f4f9ff'; ctx.beginPath(); ctx.ellipse(x, y - hgt - u * 0.22, u * 0.24, u * 0.1, 0, 0, 7); ctx.fill();
+      break;
+    }
+    case 'fence': if (x > -u * 3 && x < cam.w + u * 3) drawFence(ctx, cam, pr, u); break;
+    case 'fan': {
+      const w = u * 1.5, h = u * 1.9;
+      if (x < -w || x > cam.w + w) return;
+      const ex = cheer[pr.team], idle = Math.max(0, Math.sin(time * 1.1 + pr.n * 2.1) - 0.93) * 3;
+      const hop = Math.abs(Math.sin(time * (5 + (pr.n % 5) * 0.5) + pr.n)) * (ex * 0.6 + idle);
+      const sad = cheer[1 - pr.team] > 0.3 && ex < 0.1;
+      const key = 'fan:' + pr.hero + pr.team + (ex > 0.25 ? 'y' : sad ? 's' : 'n');
+      const sp = sprites.get(key, u, w, h, (c, W, H) => {
+        const fake = { scale: u, X: (vx) => W / 2 + vx * u, Y: (vy, vz = 0) => H * 0.9 + vy * u - vz * u * 0.9 };
+        drawHero(c, fake, { id: 1, team: pr.team, hero: { id: pr.hero, r: 0.36 } }, {
+          x: 0, y: 0, z: 0, face: sad ? 2.2 : 1.45, speed: 0, walk: 0, me: false, noRing: true, flash: 0, hitAge: 99, throwAge: 99, frozen: false, slide: false,
+          charging: false, charge: 0, windup: ex > 0.25 ? 0.9 : -1, castBall: false, both: ex > 0.25, alpha: 1,
+        }, 0.1);
+      });
+      ctx.drawImage(sp, x - w / 2, y - h * 0.9 - hop * u);
       break;
     }
     case 'flag': break; // flags live on the towers

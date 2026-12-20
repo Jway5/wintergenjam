@@ -13,7 +13,7 @@ export const DIFFICULTY = [
 ];
 
 // How much a hero likes pushing the big ball (versus fighting).
-const PUSH_LOVE = { bruno: 1.0, pip: 0.7, hazel: 0.65, knut: 0.5, bertha: 0.55, hoot: 0.45, greta: 0.35, fenna: 0.2 };
+const PUSH_LOVE = { bruno: 1.0, pip: 0.7, hazel: 0.65, knut: 0.5, bertha: 0.55, hoot: 0.45, greta: 0.35, fenna: 0.2, mika: 0.6, bucky: 0.4, lumi: 0.35, sunny: 0.55 };
 
 const teamPlans = new WeakMap();
 
@@ -89,7 +89,8 @@ export class Bot {
 
   // ---------------------------------------------------------------- decisions
 
-  enemies() { return this.w.players.filter((t) => t.team !== this.p.team && t.alive && !t.leap); }
+  // enemies this bot can see: a hidden hero is only noticed up close
+  enemies() { const p = this.p; return this.w.players.filter((t) => t.team !== p.team && t.alive && !t.leap && (t.stealthT <= 0 || dist2(p.x, p.y, t.x, t.y) < 5)); }
   allies() { return this.w.players.filter((t) => t.team === this.p.team && t.alive && t !== this.p); }
 
   decide() {
@@ -150,7 +151,7 @@ export class Bot {
       this.pushGood = good;
     } else if (best) {
       // keep the preferred distance and circle
-      const want = p.hero.range * (0.75 + 0.2 * this.strafe);
+      const want = p.stealthT > 0 ? 3.5 : p.hero.range * (0.75 + 0.2 * this.strafe);
       let dx = p.x - best.x, dy = p.y - best.y;
       const l = len(dx, dy) || 1;
       dx /= l; dy /= l;
@@ -164,6 +165,13 @@ export class Bot {
       this.shoot = 'ball';
     } else {
       this.goTo(p.team === 0 ? -6 : 6, (p.id % 5 - 2) * 3);
+    }
+
+    // fetch a present when nobody on the team is closer
+    const g = w.gift;
+    if (!this.retreat && g.t < 150) {
+      const gd = dist(p.x, p.y, g.x, g.y);
+      if (gd < 15 && plan.danger < 0.75 && !this.allies().some((a) => dist(a.x, a.y, g.x, g.y) < gd)) this.goTo(g.x, g.y);
     }
 
     if (--this.strafeT <= 0) { this.strafe = -this.strafe; this.strafeT = 3 + ((this.rng() * 8) | 0); }
@@ -240,13 +248,14 @@ export class Bot {
 
   // ---------------------------------------------------------------- hero kits
 
-  cast(ab, opts) { this.intent = { ab, t: 45, target: opts.target || null, point: opts.point || null, speed: opts.speed || 0, lead: opts.lead ?? 1 }; }
+  cast(ab, opts) { this.intent = { ab, t: 45, target: opts.target || null, point: opts.point || null, speed: opts.speed || 0, lead: opts.lead ?? 1, lob: opts.lob || 0 }; }
 
   los(x, y, r = 0.25) {
     const p = this.p, b = this.w.ball;
     if (!lineFree(p.x, p.y, x, y, r)) return false;
     if (b.active && segCircle(p.x, p.y, x, y, b.x, b.y, b.r + r)) return false;
     for (const z of this.w.zones) {
+      if (z.kind === 'cannon' && z.team !== p.team && pointSeg(z.x, z.y, p.x, p.y, x, y).d < z.r && dist2(x, y, z.x, z.y) > 1) return false;
       if (z.kind === 'wall' && z.team !== p.team && pointSeg(z.x, z.y, p.x, p.y, x, y).d < z.hw * 0.8) return false;
     }
     return true;
@@ -356,6 +365,48 @@ export class Bot {
           if (best && td < 6 && visible) return this.cast('special', { target: best, speed: PROJ.pellet.speed });
         }
         break;
+      case 'mika':
+        if (ex) {
+          const pack = this.allies().filter((a) => dist2(p.x, p.y, a.x, a.y) < 36);
+          if (p.rootT > 20 || (p.slowT > 50 && hpF < 0.6)) return this.cast('extra', { point: { x: p.x, y: p.y } });
+          if (pack.length >= 2 && (near.length || pushing || plan.danger > 0.6)) return this.cast('extra', { point: { x: p.x, y: p.y } });
+          if (this.retreat && td < 7) return this.cast('extra', { point: { x: p.x, y: p.y } });
+        }
+        if (sp) {
+          // deep snow in front of a ball that rolls at our goal
+          if (ballToOwn > 2.6 && ballNearOwn && bd < 11) { const bs = len(b.vx, b.vy) || 1; return this.cast('special', { point: { x: b.x + b.vx / bs * (b.r + 1), y: b.y + b.vy / bs * (b.r + 1) } }); }
+          if (best && td < 10 && visible) return this.cast('special', { target: best, speed: PROJ.drift.speed });
+        }
+        break;
+      case 'bucky':
+        if (ex && best && td < 10 && !this.retreat) return this.cast('extra', { point: { x: p.x + (best.x - p.x) * 0.25, y: p.y + (best.y - p.y) * 0.25 } });
+        if (ex && this.retreat && td < 8) return this.cast('extra', { point: { x: p.x, y: p.y } });
+        if (sp && best && td < 11 && visible && best.rootT <= 0 && best.shieldT <= 0) return this.cast('special', { target: best, speed: PROJ.sap.speed });
+        break;
+      case 'lumi':
+        if (p.stealthT > 0 && best && td > 4.5 && !this.retreat) return; // sneak up first
+        if (ex) {
+          if (hpF < 0.45 && td < 8) return this.cast('extra', { point: away() });
+          if (best && td > 7 && td < 16 && hpF > 0.6 && this.role === 'fight') return this.cast('extra', { point: { x: best.x, y: best.y } });
+        }
+        if (sp && best && td < 8.5 && visible) return this.cast('special', { target: best, speed: PROJ.curve.speed });
+        break;
+      case 'sunny':
+        if (ex) {
+          let who = null, wh = 0.65;
+          for (const a of [p, ...this.allies()]) {
+            const f = a.hp / a.hero.hp;
+            if (a.shieldT > 0 || dist(p.x, p.y, a.x, a.y) > 8.5) continue;
+            const hot = w.tick - a.lastDamageTick < 45 || a.frozen || a.rootT > 0;
+            if (hot && f < wh) { wh = f; who = a; }
+          }
+          if (who) return this.cast('extra', { point: { x: who.x, y: who.y } });
+        }
+        if (sp) {
+          if (pushing && bd < 9 && this.pushGood > 0.8) return this.cast('special', { point: { x: b.x, y: b.y } });
+          if (best && td < 10.5 && visible) return this.cast('special', { target: best, speed: PROJ.splash.speed });
+        }
+        break;
     }
   }
 
@@ -442,6 +493,10 @@ export class Bot {
         }
       }
     }
+
+    // while hidden, do not give the ambush away with a long shot
+    if (p.stealthT > 0 && !this.retreat && this.target && dist(p.x, p.y, this.target.x, this.target.y) > 5) { inp.basic = false; this.setAim(this.target.x, this.target.y, 0); return; }
+    if (p.stealthT > 0 && this.retreat) { inp.basic = false; return; }
 
     let pt = null, canShoot = false, wantCharge = false;
     if (this.shoot === 'ball' && b.active) {

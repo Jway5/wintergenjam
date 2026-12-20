@@ -4,11 +4,13 @@ import { Camera, YS, ZS, TEAM, mix, rgba, ellipse } from './view.js';
 import { buildGround, Decals, buildProps, Sprites, drawProp, drawGround, drawLanternLight, drawBox3D } from './mapart.js';
 import { drawHero, drawSnowman, star, flake } from './puppet.js';
 import { Fx, Snowfall } from './fx.js';
+import { Lighting } from './sky.js';
 import { HALF_W, HALF_H, GOAL_DEPTH, MAP } from '../sim/map.js';
 import { BASIC, PROJ } from '../sim/heroes.js';
 import { lerp, clamp, len } from '../sim/geom.js';
 
 const TPS = 60;
+export const GIFT_COLOR = { mitts: '#ffd95e', skates: '#5ec8ff', plough: '#ff7a3d', globe: '#b9ffe9' };
 
 export class Renderer {
   constructor(canvas) {
@@ -26,6 +28,8 @@ export class Renderer {
     this.debug = false;
     this.ballTrack = null;
     this.items = [];
+    this.light = new Lighting();
+    this.cheer = [0, 0];
     this.resize();
   }
 
@@ -37,7 +41,7 @@ export class Renderer {
     this.dpr = dpr;
   }
 
-  reset() { this.fx.clear(); this.decals.clear(); this.anim.clear(); this.ballTrack = null; this.cam.x = 0; this.cam.y = 0; }
+  reset(sky) { if (sky) this.light.set(sky); this.cheer[0] = this.cheer[1] = 0; this.fx.clear(); this.decals.clear(); this.anim.clear(); this.ballTrack = null; this.cam.x = 0; this.cam.y = 0; }
 
   // interpolated render position
   ip(o, alpha) {
@@ -58,7 +62,8 @@ export class Renderer {
 
     // ---- camera
     let tx = 0, ty = 0;
-    if (me && me.alive) {
+    if (world.phase === 'over') { tx = ball._rx; ty = ball._ry; }
+    else if (me && me.alive) {
       tx = me._rx; ty = me._ry;
       if (mouse) { tx += (mouse.wx - me._rx) * 0.14; ty += (mouse.wy - me._ry) * 0.14; }
     } else if (me && me.respawnT > 90 && ball.active) { tx = ball._rx; ty = ball._ry; }   // knocked out: watch the ball
@@ -66,7 +71,7 @@ export class Renderer {
     else if (ball.active) { tx = ball._rx * 0.8; ty = ball._ry * 0.6; }
     const viewW = cam.w / cam.scale, viewH = cam.h / (cam.scale * YS);
     const maxX = Math.max(0, HALF_W + GOAL_DEPTH + 2.5 - viewW / 2), maxY = Math.max(0, HALF_H + 2.6 - viewH / 2);
-    tx = clamp(tx, -maxX, maxX); ty = clamp(ty + 0.9, -maxY - 0.4, maxY + 2.6);
+    tx = clamp(tx, -maxX, maxX); ty = clamp(ty + 0.9, -maxY - 3, maxY + 2.6);
     const k = 1 - Math.exp(-7 * dt);
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
     cam.update(dt, time);
@@ -80,6 +85,7 @@ export class Renderer {
     ctx.fillStyle = '#7f9fc2'; ctx.fillRect(0, 0, cam.w, cam.h);
     drawGround(ctx, cam, this.ground, this.decals);
     drawLanternLight(ctx, cam, time);
+    this.light.reflection(ctx, cam, time);
     this.drawGroundMarks(world, me, time, mouse);
     fx.drawRings(ctx, cam);
 
@@ -93,19 +99,24 @@ export class Renderer {
     if (ball.active) items.push({ y: ball._ry, t: 3, o: ball });
     for (const z of world.zones) items.push({ y: z.y, t: 4, o: z });
     for (const pk of world.pickups) items.push({ y: pk.y, t: 5, o: pk });
+    if (world.gift) items.push({ y: world.gift.y, t: 6, o: world.gift });
+    for (const t of [0, 1]) this.cheer[t] = Math.max(0, this.cheer[t] - dt * 0.22);
     items.sort((a, b) => a.y - b.y);
     for (const it of items) {
       switch (it.t) {
-        case 0: drawProp(ctx, cam, this.sprites, it.o, time); break;
+        case 0: drawProp(ctx, cam, this.sprites, it.o, time, this.cheer); break;
         case 1: this.drawPlayer(world, it.o, me, time); break;
         case 2: this.drawProj(world, it.o, time); break;
         case 3: this.drawBall(world, it.o, time); break;
         case 4: this.drawZone(it.o, time); break;
         case 5: this.drawPickup(it.o, time); break;
+        case 6: this.drawGift(it.o, time); break;
       }
     }
 
     fx.drawParts(ctx, cam);
+    this.light.draw(ctx, cam, world, me, time);
+    this.light.bulbs(ctx, cam, time);
     this.drawBars(world, me);
     fx.drawTexts(ctx, cam);
     if (this.debug) this.drawDebug(world);
@@ -171,6 +182,25 @@ export class Renderer {
       ctx.setLineDash([cam.scale * 0.35, cam.scale * 0.25]); ctx.lineDashOffset = -time * cam.scale * 0.6;
       ellipse(ctx, x, y, r, r * YS); ctx.stroke(); ctx.setLineDash([]);
     }
+    // deep snow
+    for (const z of world.zones) {
+      if (z.kind !== 'drift') continue;
+      const x = cam.X(z.x), y = cam.Y(z.y), grow = Math.min(1, (z.maxLife - z.life + 3) / 12), fade = Math.min(1, z.life / 30);
+      const r = z.r * cam.scale * grow;
+      ctx.globalAlpha = fade;
+      const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.75, '#dfeaf8'); g.addColorStop(1, rgba(TEAM[z.team].light, 0.7));
+      ctx.fillStyle = g; ctx.strokeStyle = rgba(TEAM[z.team].main, 0.8); ctx.lineWidth = Math.max(1.5, cam.scale * 0.05);
+      ctx.beginPath();
+      for (let i = 0; i <= 40; i++) { const t = i / 40 * Math.PI * 2, k = 1 + Math.sin(t * 5 + z.id) * 0.05 + Math.sin(t * 9 + z.id * 2) * 0.03; const X = x + Math.cos(t) * r * k, Y = y + Math.sin(t) * r * k * YS; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      for (let i = 0; i < 7; i++) { // humps
+        const t = i * 2.4 + z.id, d = r * (0.2 + (i % 3) * 0.25), X = x + Math.cos(t) * d, Y = y + Math.sin(t) * d * YS;
+        ctx.fillStyle = 'rgba(140,175,220,0.35)'; ellipse(ctx, X + r * 0.03, Y + r * 0.04, r * 0.2, r * 0.1); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ellipse(ctx, X, Y, r * 0.19, r * 0.1); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
     // pickups: pad
     for (const pk of world.pickups) {
       const x = cam.X(pk.x), y = cam.Y(pk.y), r = cam.scale * 1.0;
@@ -178,15 +208,31 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(160,100,60,0.5)'; ctx.lineWidth = Math.max(1.5, cam.scale * 0.04);
       ellipse(ctx, x, y, r, r * YS); ctx.stroke();
       if (pk.t > 0) {
-        const f = 1 - pk.t / (20 * TPS);
+        const f = 1 - pk.t / (28 * TPS);
         ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = Math.max(2, cam.scale * 0.07);
         ctx.beginPath(); ctx.ellipse(x, y, r, r * YS, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(f, 0, 1)); ctx.stroke();
       }
     }
+    // the present's landing spot
+    if (world.gift) {
+      const g = world.gift, x = cam.X(g.x), y = cam.Y(g.y), r = cam.scale * 1.15, soon = g.t > 0 && g.t < 5 * TPS;
+      ctx.strokeStyle = g.t <= 0 || soon ? 'rgba(230,60,80,0.75)' : 'rgba(150,170,205,0.5)'; ctx.lineWidth = Math.max(2, cam.scale * 0.06);
+      ctx.setLineDash([cam.scale * 0.3, cam.scale * 0.2]); ctx.lineDashOffset = -time * cam.scale * 0.4;
+      ellipse(ctx, x, y, r, r * YS); ctx.stroke(); ctx.setLineDash([]);
+      if (soon) { const k = 1 - g.t / (5 * TPS); ctx.fillStyle = 'rgba(30,55,105,' + (0.3 * k).toFixed(3) + ')'; ellipse(ctx, x, y, r * 0.7 * k, r * 0.7 * k * YS); ctx.fill(); }
+    }
     // telegraphs
     for (const p of world.players) {
-      if (!p.alive) continue;
+      if (!p.alive || (p.stealthT > 0 && me && p.team !== me.team)) continue;
       const tc = TEAM[p.team];
+      if (p.gift) {
+        const x = cam.X(p._rx), y = cam.Y(p._ry), r = cam.scale * (0.95 + Math.sin(time * 6) * 0.05);
+        const col = GIFT_COLOR[p.gift];
+        ctx.fillStyle = rgba(col, 0.25); ellipse(ctx, x, y, r, r * YS); ctx.fill();
+        ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = Math.max(2, cam.scale * 0.06);
+        ctx.setLineDash([cam.scale * 0.5, cam.scale * 0.25]); ctx.lineDashOffset = -time * cam.scale * 2.2; ellipse(ctx, x, y, r, r * YS); ctx.stroke(); ctx.setLineDash([]);
+        if (Math.random() < 0.18) this.fx.add('spark', p._rx + (Math.random() - 0.5), p._ry + (Math.random() - 0.5) * 0.6, 0.2, 0, 0, 1.8, 0.5, 0.08, col, 0);
+      }
       if (p.cast && p.cast.T > 0) {
         const u = 1 - p.cast.t / p.cast.T;
         const x = cam.X(p._rx), y = cam.Y(p._ry);
@@ -195,7 +241,7 @@ export class Renderer {
           ctx.fillStyle = rgba(tc.main, 0.14); ellipse(ctx, x, y, r, r * YS); ctx.fill();
           ctx.fillStyle = rgba(tc.main, 0.3); ellipse(ctx, x, y, r * u, r * u * YS); ctx.fill();
           ctx.strokeStyle = rgba(tc.main, 0.9); ctx.lineWidth = Math.max(2, cam.scale * 0.07); ellipse(ctx, x, y, r, r * YS); ctx.stroke();
-        } else if (p.cast.id === 'icicle' || p.cast.id === 'boulder' || p.cast.id === 'hook' || p.cast.id === 'freeze') {
+        } else if (p.cast.id === 'icicle' || p.cast.id === 'boulder' || p.cast.id === 'hook' || p.cast.id === 'freeze' || p.cast.id === 'sap') {
           const d = PROJ[p.hero.special.proj], rng = Math.min(d.range, 16) * cam.scale;
           const fxv = Math.cos(p.face), fyv = Math.sin(p.face) * YS;
           ctx.strokeStyle = rgba(tc.main, 0.2 + 0.4 * u); ctx.lineWidth = Math.max(2, d.r * 2 * cam.scale * (p.cast.id === 'icicle' ? 0.6 : 0.9)); ctx.lineCap = 'round';
@@ -259,6 +305,11 @@ export class Renderer {
       return;
     }
     const tick = world.tick;
+    // a hidden hero: own team sees a ghost, the other team only a faint trail in the snow
+    const hidden = p.stealthT > 0;
+    p._hidden = hidden && me && me.team !== p.team;
+    if (hidden && Math.random() < 0.35) this.fx.add('puff', p._rx + (Math.random() - 0.5) * 0.5, p._ry + (Math.random() - 0.5) * 0.3, 0.05, 0, 0, 0.5, 0.35, 0.1, '#ffffff', 1);
+    if (p._hidden) return;
     const a = {
       x: p._rx, y: p._ry, z: p.z || 0, face: p.face, speed: len(p.vx, p.vy), walk: an.walk,
       me: !!me && p.id === me.id,
@@ -271,7 +322,8 @@ export class Renderer {
       castBall: p.cast ? (p.cast.ab !== 'extra') : false,
       both: p.cast ? (p.cast.id === 'slam' || p.cast.id === 'gale' || p.cast.id === 'wall' || p.cast.id === 'campfire') : false,
       reflect: p.reflectT > 0, invuln: p.invulnT > 0, haste: p.hasteT > 0, slow: p.slowT > 0,
-      alpha: p.invulnT > 0 ? 0.75 : 1,
+      shield: p.shieldT > 0, rooted: p.rootT > 0,
+      alpha: hidden ? 0.42 : p.invulnT > 0 ? 0.75 : 1,
     };
     const top = drawHero(ctx, cam, p, a, time);
     p._top = top;
@@ -281,7 +333,7 @@ export class Renderer {
     const ctx = this.ctx, cam = this.cam;
     ctx.textAlign = 'center';
     for (const p of world.players) {
-      if (!p.alive) continue;
+      if (!p.alive || p._hidden) continue;
       const U = cam.scale * p.hero.r * 2;
       const x = cam.X(p._rx), y = (p._top ?? cam.Y(p._ry) - U * 1.9) - U * 0.16;
       const w = cam.scale * 1.25, h = Math.max(5, cam.scale * 0.15);
@@ -292,6 +344,7 @@ export class Renderer {
       ctx.fillStyle = isMe ? '#7dff9b' : ally ? TEAM[p.team].main : mix(TEAM[p.team].main, '#ff3b3b', me ? 0.35 : 0);
       ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w * f, h, 3); ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fillRect(x - w / 2, y - h, w * f, h * 0.4);
+      if (p.shieldT > 0) { ctx.strokeStyle = '#eafff7'; ctx.lineWidth = Math.max(1.5, h * 0.28); ctx.beginPath(); ctx.roundRect(x - w / 2 - 1, y - h - 1, w + 2, h + 2, 4); ctx.stroke(); }
       // 25-warmth ticks
       ctx.fillStyle = 'rgba(14,24,48,0.55)';
       for (let v = 25; v < p.hero.hp; v += 25) ctx.fillRect(x - w / 2 + w * v / p.hero.hp - 0.75, y - h, 1.5, h);
@@ -320,7 +373,39 @@ export class Renderer {
     ctx.fillStyle = 'rgba(30,55,105,0.25)'; ellipse(ctx, x, gy, r * 0.9, r * 0.9 * YS); ctx.fill();
     const ring = () => { ctx.strokeStyle = tc.main; ctx.lineWidth = Math.max(1.5, u * 0.05); };
     switch (q.kind) {
-      case 'snow': case 'pellet': {
+      case 'drift': {
+        for (const [ox, oy, k] of [[-0.5, 0.1, 0.7], [0.45, 0.2, 0.65], [0, -0.35, 0.8], [0, 0.2, 0.9]]) { ctx.fillStyle = '#ffffff'; ellipse(ctx, x + ox * r, y + oy * r, r * k, r * k); ctx.fill(); ring(); ctx.globalAlpha = 0.55; ctx.stroke(); ctx.globalAlpha = 1; }
+        ctx.fillStyle = '#ffffff'; ellipse(ctx, x, y, r * 0.8, r * 0.8); ctx.fill();
+        this.fx.add('puff', q._rx - dx * q.r, q._ry - dy * q.r, q.z, (Math.random() - 0.5), (Math.random() - 0.5), -0.5, 0.35, 0.16, '#ffffff', 2);
+        break;
+      }
+      case 'sap': {
+        const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+        g.addColorStop(0, '#ffe9b0'); g.addColorStop(0.5, '#eaa63a'); g.addColorStop(1, '#b36f14');
+        ctx.fillStyle = g; ellipse(ctx, x, y, r, r); ctx.fill(); ring(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.8)'; ellipse(ctx, x - r * 0.3, y - r * 0.4, r * 0.25, r * 0.16); ctx.fill();
+        if (Math.random() < 0.4) this.fx.add('dot', q._rx, q._ry, q.z, 0, 0, 0, 0.4, 0.05, '#eaa63a', 6);
+        break;
+      }
+      case 'curve': {
+        ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.75); ctx.rotate(time * 22);
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = tc.main; ctx.lineWidth = Math.max(1.5, u * 0.05);
+        for (let i = 0; i < 3; i++) { ctx.rotate(Math.PI * 2 / 3); ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(r * 0.9, -r * 0.9, r * 1.6, 0); ctx.quadraticCurveTo(r * 0.8, -r * 0.1, 0, r * 0.45); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.55, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.restore();
+        this.fx.add('spark', q._rx, q._ry, q.z, 0, 0, 0, 0.25, 0.07, tc.light, 0);
+        break;
+      }
+      case 'splash': {
+        const wob = Math.sin(time * 30) * 0.08;
+        const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r * 1.1);
+        g.addColorStop(0, '#f2fdff'); g.addColorStop(0.6, '#8fdcf5'); g.addColorStop(1, '#3fa9d8');
+        ctx.fillStyle = g; ellipse(ctx, x, y, r * (1.05 + wob), r * (1.05 - wob)); ctx.fill(); ring(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.85)'; ellipse(ctx, x - r * 0.35, y - r * 0.4, r * 0.28, r * 0.18); ctx.fill();
+        if (Math.random() < 0.6) this.fx.add('dot', q._rx, q._ry, q.z, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, 1, 0.4, 0.05, '#a8e6fa', 9);
+        break;
+      }
+      case 'snow': case 'pellet': case 'cannon': {
         if (Math.random() < 0.5) this.fx.add('puff', q._rx - dx * q.r, q._ry - dy * q.r, q.z, 0, 0, 0.3, 0.22, q.r * 0.5, '#ffffff', 0);
         const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
         g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#bfd6f2');
@@ -453,6 +538,25 @@ export class Renderer {
       const grow = Math.min(1, (z.maxLife - z.life) / 8), fade = Math.min(1, z.life / 20);
       const hurt = z.hp < 25;
       drawBox3D(ctx, cam, z, 1.25 * grow, mix('#ffffff', TEAM[z.team].light, 0.35), hurt ? '#b9c9de' : mix('#d6e4f5', TEAM[z.team].main, 0.18), TEAM[z.team].dark, fade);
+    } else if (z.kind === 'cannon') {
+      const x = cam.X(z.x), y = cam.Y(z.y), tc = TEAM[z.team], grow = Math.min(1, (z.maxLife - z.life + 2) / 12), fade = Math.min(1, z.life / 20);
+      const kick = clamp(((z.next ?? 0) - (z.rate ?? 42) + 8) / 8, 0, 1) * 0.12;
+      ctx.save(); ctx.globalAlpha = fade; ctx.translate(x, y); ctx.scale(u * grow, u * grow); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.fillStyle = 'rgba(30,55,105,0.25)'; ellipse(ctx, 0.08, 0.02, 0.75, 0.75 * YS); ctx.fill();
+      ctx.lineWidth = 0.06; ctx.strokeStyle = '#4f7099';
+      const gg = ctx.createLinearGradient(-0.6, 0, 0.6, 0); gg.addColorStop(0, '#ffffff'); gg.addColorStop(1, '#bcd0e8');
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(0, -0.05, 0.6, 0.6 * YS, 0, 0, Math.PI); ctx.lineTo(-0.46, -0.62); ctx.lineTo(0.46, -0.62); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = tc.main; ctx.beginPath(); ctx.ellipse(0, -0.3, 0.53, 0.53 * YS, 0, 0.15, Math.PI - 0.15); ctx.lineWidth = 0.12; ctx.strokeStyle = tc.main; ctx.stroke(); ctx.lineWidth = 0.06; ctx.strokeStyle = '#4f7099';
+      // barrel, drawn behind or in front of the dome depending on where it points
+      const c = Math.cos(z.ang), s = Math.sin(z.ang) * YS;
+      const barrel = () => { ctx.strokeStyle = '#3f2a1c'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(0, -0.8); ctx.lineTo(c * (0.78 - kick), -0.84 + s * (0.78 - kick)); ctx.stroke(); ctx.strokeStyle = '#8a5c3c'; ctx.lineWidth = 0.29; ctx.stroke(); ctx.fillStyle = '#22160e'; ellipse(ctx, c * (0.86 - kick), -0.84 + s * (0.86 - kick), 0.12, 0.14); ctx.fill(); };
+      if (s < 0) barrel();
+      ctx.strokeStyle = '#4f7099'; ctx.lineWidth = 0.06; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(0, -0.66, 0.46, 0.42, 0, 0, 7); ctx.fill(); ctx.stroke();
+      if (s >= 0) barrel();
+      ctx.restore();
+      const w = u * 1.0, f = clamp(z.hp / 45, 0, 1);
+      ctx.fillStyle = 'rgba(14,24,48,0.8)'; ctx.fillRect(x - w / 2 - 1, y - u * 1.45, w + 2, u * 0.11 + 2);
+      ctx.fillStyle = tc.main; ctx.fillRect(x - w / 2, y - u * 1.45 + 1, w * f, u * 0.11);
     } else if (z.kind === 'fire') {
       const x = cam.X(z.x), y = cam.Y(z.y);
       ctx.strokeStyle = '#4f3423'; ctx.lineWidth = Math.max(3, u * 0.16); ctx.lineCap = 'round';
@@ -496,6 +600,30 @@ export class Renderer {
     if (Math.random() < 0.12) this.fx.add('steam', pk.x + (Math.random() - 0.5) * 0.3, pk.y, 1.0, 0, 0, 0.9, 0.9, 0.12, '#ffffff', -0.2);
   }
 
+  drawGift(g, time) {
+    const ctx = this.ctx, cam = this.cam, u = cam.scale;
+    if (g.t > 60) return;
+    // it falls from the sky during the last second
+    const z = g.t > 0 ? g.t / 60 * 13 : Math.abs(Math.sin(time * 2.4)) * 0.12;
+    const x = cam.X(g.x), y = cam.Y(g.y, z + 0.1), s = u * 0.52;
+    if (g.t > 0) {
+      // little parachute
+      ctx.strokeStyle = 'rgba(40,55,90,0.8)'; ctx.lineWidth = Math.max(1, u * 0.03);
+      for (const o of [-0.8, 0, 0.8]) { ctx.beginPath(); ctx.moveTo(x, y - s * 1.6); ctx.lineTo(x + o * u, y - u * 2.3); ctx.stroke(); }
+      for (let k = 0; k < 4; k++) { ctx.fillStyle = k % 2 ? '#ffffff' : '#ff5a6e'; ctx.beginPath(); ctx.moveTo(x, y - u * 3.2); ctx.ellipse(x, y - u * 2.3, u * 0.9, u * 0.9, 0, Math.PI * (1 + k / 4), Math.PI * (1 + (k + 1) / 4)); ctx.closePath(); ctx.fill(); }
+    } else { ctx.fillStyle = 'rgba(30,55,105,0.28)'; ellipse(ctx, x, cam.Y(g.y), u * 0.62, u * 0.62 * YS); ctx.fill(); }
+    ctx.save(); ctx.translate(x, y); ctx.rotate(g.t > 0 ? Math.sin(time * 5) * 0.12 : Math.sin(time * 2.4) * 0.05);
+    ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1.5, u * 0.055); ctx.strokeStyle = '#1d2a44';
+    ctx.fillStyle = '#e8364f'; ctx.beginPath(); ctx.roundRect(-s, -s * 1.5, s * 2, s * 1.5, s * 0.12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#b9203a'; ctx.beginPath(); ctx.rect(s * 0.25, -s * 1.45, s * 0.72, s * 1.4); ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ff5a6e'; ctx.beginPath(); ctx.roundRect(-s * 1.12, -s * 1.95, s * 2.24, s * 0.55, s * 0.12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffd95e'; ctx.beginPath(); ctx.rect(-s * 0.2, -s * 1.95, s * 0.4, s * 1.95); ctx.fill(); ctx.stroke();
+    for (const k of [-1, 1]) { ctx.beginPath(); ctx.ellipse(k * s * 0.42, -s * 2.18, s * 0.42, s * 0.24, k * -0.45, 0, 7); ctx.fill(); ctx.stroke(); }
+    ellipse(ctx, 0, -s * 2.05, s * 0.18, s * 0.18); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    if (g.t <= 0 && Math.random() < 0.15) this.fx.add('spark', g.x + (Math.random() - 0.5) * 1.2, g.y, 0.4 + Math.random(), 0, 0, 0.8, 0.6, 0.09, '#ffe58a', 0);
+  }
+
   // ------------------------------------------------------------------ overlays
 
   drawReticle(me, mouse) {
@@ -522,7 +650,7 @@ export class Renderer {
     for (const p of world.players) if (p.alive) circ(p.x, p.y, p.hero.r, p.team ? '#ff3b3b' : '#00e1ff');
     for (const q of world.projectiles) circ(q.x, q.y, q.r, '#ffe600');
     if (world.ball.active) circ(world.ball.x, world.ball.y, world.ball.r, '#00ff66');
-    for (const z of world.zones) if (z.kind === 'fire') circ(z.x, z.y, z.r, '#ffa000');
+    for (const z of world.zones) if (z.r) circ(z.x, z.y, z.r, '#ffa000');
   }
 }
 

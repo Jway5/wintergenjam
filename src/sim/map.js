@@ -52,7 +52,10 @@ function buildMap() {
   const sp = [[-20.5, -13.4], [-20.5, 13.4], [-18.4, -14.8], [-18.4, 14.8], [-22.8, -9.8]];
   for (const [x, y] of sp) { spawns[0].push({ x, y }); spawns[1].push({ x: -x, y }); }
 
-  const pickups = [{ x: 0, y: -12.6 }, { x: 0, y: 12.6 }, { x: -18.5, y: 0 }, { x: 18.5, y: 0 }];
+  // hot cocoa on both sides, presents on the centre line
+  const pickups = [{ x: -18.5, y: 0 }, { x: 18.5, y: 0 }];
+  mirror4(pickups, (sx, sy) => ({ x: sx * 11.6, y: sy * 13.2 }));
+  const gifts = [{ x: 0, y: -12.6 }, { x: 0, y: 12.6 }];
 
   // purely visual things the renderer places (no collision)
   const decor = [];
@@ -63,7 +66,7 @@ function buildMap() {
   mirrorX(decor, (sx) => ({ x: sx * 28.6, y: 6.6, kind: 'flag', team: sx < 0 ? 0 : 1 }));
 
   return {
-    boxes, circles, spawns, pickups, decor,
+    boxes, circles, spawns, pickups, gifts, decor,
     pond: { x: 0, y: 0, rx: 8.2, ry: 5.4 },
     ballSpawn: { x: 0, y: 0 },
   };

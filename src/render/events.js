@@ -28,6 +28,7 @@ export function applyEvent(R, world, e, meId) {
       fx.burst(e.x, e.y, 0.8, 10, 7, 0.1, { kind: 'shard', color: '#d6efff', life: 0.9 });
       fx.ring(e.x, e.y, 0.3, 2.6, 0.45);
       R.decals.crater(e.x, e.y, 1.1);
+      { const k = world.byId.get(e.by); if (k) R.cheer[k.team] = Math.max(R.cheer[k.team], 0.45); }
       if (e.id === meId) cam.addShake(1.0); else if (e.by === meId) cam.addShake(0.4);
       break;
     }
@@ -53,7 +54,7 @@ export function applyEvent(R, world, e, meId) {
       break;
     }
     case 'wall': fx.burst(e.x, e.y, 0.2, 14, 4, 0.2); break;
-    case 'zoneend': if (e.k === 'wall') { fx.burst(e.x, e.y, 0.5, 16, 4, 0.2); if (e.broken) fx.burst(e.x, e.y, 0.6, 8, 6, 0.12, { kind: 'shard', color: '#eaf4ff' }); } break;
+    case 'zoneend': if (e.k === 'cannon') { fx.burst(e.x, e.y, 0.5, 16, 4, 0.2); if (e.broken) { fx.burst(e.x, e.y, 0.7, 8, 6, 0.09, { kind: 'dot', color: '#8a5c3c', up: 6 }); } } if (e.k === 'wall') { fx.burst(e.x, e.y, 0.5, 16, 4, 0.2); if (e.broken) fx.burst(e.x, e.y, 0.6, 8, 6, 0.12, { kind: 'shard', color: '#eaf4ff' }); } break;
     case 'smash': fx.burst(e.x, e.y, 0.6, 20, 7, 0.22); cam.addShake(0.5); break;
     case 'campfire': fx.burst(e.x, e.y, 0.3, 10, 3, 0.08, { kind: 'spark', color: '#ffcf6b', up: 4 }); break;
     case 'gale': {
@@ -77,12 +78,27 @@ export function applyEvent(R, world, e, meId) {
       for (let i = 0; i < 70; i++) { const a = Math.random() * 6.283, s = 3 + Math.random() * 9; fx.add('dot', e.x, e.y, 1 + Math.random(), Math.cos(a) * s, Math.sin(a) * s, 5 + Math.random() * 7, 1.4 + Math.random(), 0.09, [t.main, t.light, '#ffffff', '#ffd95e'][i % 4], 12); }
       fx.ring(e.x, e.y, 1, 9, 0.7, t.glow, 0.5);
       cam.addShake(1.4);
+      R.cheer[e.team] = 1.25;
       break;
     }
     case 'heal': if (e.a > 0.5) { fx.text(e.x, e.y, 1.9, '+' + Math.round(e.a), '#7dff9b', 1); fx.burst(e.x, e.y, 0.9, 6, 2.5, 0.08, { kind: 'spark', color: '#a8ffbc', up: 3 }); } break;
     case 'warm': fx.add('spark', e.x + (Math.random() - 0.5) * 0.5, e.y, 1.0, 0, 0, 1.6, 0.6, 0.09, '#a8ffbc', -0.5); break;
     case 'cocoa': fx.text(e.x, e.y, 1.6, '+' + Math.round(e.a), '#7dff9b', 1.1); fx.burst(e.x, e.y, 0.7, 8, 3, 0.1, { kind: 'spark', color: '#ffcf9a', up: 3 }); break;
+    case 'giftspawn': fx.ring(e.x, e.y, 0.3, 2.2, 0.4, 'rgba(255,120,140,'); fx.burst(e.x, e.y, 0.2, 12, 4, 0.2); break;
+    case 'gift': fx.ring(e.x, e.y, 0.3, 2.4, 0.45, 'rgba(255,217,94,', 0.2); for (let i = 0; i < 26; i++) { const a = Math.random() * 6.283, s = 1.5 + Math.random() * 4; fx.add('dot', e.x, e.y, 0.8, Math.cos(a) * s, Math.sin(a) * s, 4 + Math.random() * 4, 1, 0.08, ['#e8364f', '#ffd95e', '#7dff9b', '#5ec8ff'][i % 4], 12); } break;
     case 'pickupspawn': fx.ring(e.x, e.y, 1.6, 0.6, 0.4, 'rgba(255,200,140,'); break;
+    case 'drift': fx.burst(e.x, e.y, 0.3, 22, 5, 0.26, { up: 3 }); fx.ring(e.x, e.y, 0.4, e.r, 0.3); break;
+    case 'splash': fx.burst(e.x, e.y, 0.6, 22, 6, 0.08, { kind: 'dot', color: '#a8e6fa', up: 5, life: 0.6 }); fx.burst(e.x, e.y, 0.4, 8, 5, 0.18); fx.ring(e.x, e.y, 0.3, e.r, 0.28, 'rgba(150,225,250,', 0.25); break;
+    case 'root': fx.burst(e.x, e.y, 0.4, 12, 3.5, 0.07, { kind: 'dot', color: '#eaa63a', up: 4, life: 0.6 }); fx.ring(e.x, e.y, 0.9, 0.4, 0.3, 'rgba(234,166,58,'); break;
+    case 'howl': for (let i = 0; i < 3; i++) fx.ring(e.x, e.y, 0.4 + i * 0.7, e.r, 0.45 + i * 0.12, TEAM[e.team].glow, 0.16); break;
+    case 'build': fx.burst(e.x, e.y, 0.3, 14, 4, 0.2); fx.burst(e.x, e.y, 0.6, 5, 4, 0.08, { kind: 'dot', color: '#8a5c3c', up: 5 }); break;
+    case 'shot': fx.spray(e.x, e.y, 0.9, e.ang, 0.7, 4, 5, 0.13); break;
+    case 'dive': fx.burst(e.x, e.y, 0.3, 20, 4, 0.22, { up: 3.5 }); fx.ring(e.x, e.y, 1.2, 0.3, 0.3); R.decals.crater(e.x, e.y, 0.7, 0.2); break;
+    case 'emerge': fx.burst(e.x, e.y, 0.3, 16, 5, 0.2, { up: 4 }); fx.ring(e.x, e.y, 0.3, 1.3, 0.25); break;
+    case 'bubble': fx.ring(e.x, e.y, 0.3, 1.4, 0.35, 'rgba(200,255,240,', 0.16); fx.burst(e.x, e.y, 0.9, 8, 2.5, 0.09, { kind: 'spark', color: '#d9fff4', up: 2 }); break;
+    case 'unshield': if (e.broken) { fx.burst(e.x, e.y, 0.9, 14, 5, 0.08, { kind: 'dot', color: '#d9fff4', up: 4, life: 0.5 }); fx.ring(e.x, e.y, 0.9, 1.5, 0.2, 'rgba(225,255,245,'); } break;
+    case 'soak': fx.text(e.x, e.y, 1.9, String(Math.round(e.a)), '#c9fff0', 0.75); break;
+    case 'caught': fx.ring(e.x, e.y, 0.9, 0.4, 0.2); break;
     case 'respawn': fx.ring(e.x, e.y, 2.2, 0.6, 0.45); fx.burst(e.x, e.y, 0.5, 10, 3, 0.09, { kind: 'spark', color: '#ffffff', up: 4 }); break;
     case 'fire': if (e.ab === 'basic' && near(e.x, e.y)) fx.add('puff', e.x + Math.cos(e.ang) * 0.5, e.y + Math.sin(e.ang) * 0.5, 0.9, Math.cos(e.ang) * 2, Math.sin(e.ang) * 2, 0.5, 0.2, 0.1, '#ffffff', 0); break;
   }

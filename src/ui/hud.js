@@ -3,9 +3,9 @@
 import { TEAM } from '../render/view.js';
 import { FLOOR } from '../render/mapart.js';
 import { MAP, HALF_W, HALF_H, GOAL_DEPTH } from '../sim/map.js';
-import { BASIC } from '../sim/heroes.js';
+import { BASIC, GIFTS } from '../sim/heroes.js';
 import { iconCanvas, portrait } from './icons.js';
-import { sfx } from '../audio.js';
+import { sfx, setIntensity } from '../audio.js';
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -20,7 +20,10 @@ export class Hud {
       <div class="side t0"><span class="tname">${TEAM[0].name}</span><span class="pips"></span><b class="num">0</b></div>
       <div class="clock"><span class="time">6:00</span><span class="sub"></span></div>
       <div class="side t1"><b class="num">0</b><span class="pips"></span><span class="tname">${TEAM[1].name}</span></div>`);
-    this.top.append(this.rosters[0], this.scorebox, this.rosters[1]);
+    // where the big snowball is between the two forts
+    this.lane = el('div', 'lane', '<i class="a"></i><i class="b"></i><span></span>');
+    this.mid = el('div', 'mid'); this.mid.append(this.scorebox, this.lane);
+    this.top.append(this.rosters[0], this.mid, this.rosters[1]);
     this.feed = el('div', 'feed');
     this.ann = el('div', 'announce', '<div class="big"></div><div class="small"></div>');
     this.bottom = el('div', 'hud-bottom');
@@ -29,8 +32,11 @@ export class Hud {
     this.respawn = el('div', 'respawn hidden');
     this.board = el('div', 'scoreboard hidden');
     this.arrow = el('div', 'ballarrow hidden', '<span></span>');
+    this.buff = el('div', 'buff hidden'); this.buffKind = null;
+    this.alert = el('div', 'alert hidden', '');
     this.keys = el('div', 'keys', '<b>Tab</b> scores &nbsp; <b>Esc</b> menu &nbsp; <b>M</b> music &nbsp; <b>F3</b> hitboxes');
-    root.append(this.top, this.feed, this.ann, this.bottom, this.mini, this.hint, this.respawn, this.board, this.arrow, this.keys);
+    this.stack = el('div', 'stack'); this.stack.append(this.hint, this.buff, this.bottom);
+    root.append(this.top, this.feed, this.ann, this.stack, this.alert, this.mini, this.respawn, this.board, this.arrow, this.keys);
     this.annQ = []; this.annT = 0;
     this.slots = [];
     this.lastSec = -1;
@@ -47,7 +53,7 @@ export class Hud {
       this.rosters[t].innerHTML = '';
       for (const p of world.players.filter((q) => q.team === t)) {
         const d = el('div', 'rp' + (p.id === meId ? ' me' : ''));
-        const pc = portrait(p.hero.id, p.team, 44, { zoom: 2.3, base: 0.98 });
+        const pc = portrait(p.hero.id, p.team, 48, { zoom: 1.95, base: 0.97 });
         d.append(pc, el('i', 'hp'), el('b', 'dead'));
         d.title = `${p.name} — ${p.hero.name}`;
         this.rosters[t].append(d);
@@ -61,7 +67,7 @@ export class Hud {
       const h = me.hero;
       const bar = el('div', 'mebar');
       const who = el('div', 'who');
-      who.append(portrait(h.id, me.team, 64, { zoom: 2.3, base: 0.98 }));
+      who.append(portrait(h.id, me.team, 72, { zoom: 1.95, base: 0.96 }));
       const hpw = el('div', 'hpwrap', `<div class="hname">${esc(h.name)} <span>${esc(h.title)}</span></div><div class="hpbar"><div class="fill"></div><div class="txt"></div></div>`);
       who.append(hpw);
       const abs = el('div', 'abilities');
@@ -78,9 +84,11 @@ export class Hud {
       this.hpFill = hpw.querySelector('.fill'); this.hpTxt = hpw.querySelector('.txt');
       const dir = me.team === 0 ? 'right' : 'left';
       this.hint.innerHTML = `Roll the <b>big snowball</b> into the <b class="t${1 - me.team}">${TEAM[1 - me.team].name}</b> fort on the <b>${dir}</b> ${dir === 'right' ? '→' : '←'}<br><span>Snowballs push it. Hold the mouse button to pack a bigger one.</span>`;
-      this.hintT = 14;
+      this.hintT = 11;
+      this.tip = null; this.tipQueue = this.buildTips(me);
       this.hint.classList.remove('hidden');
-    } else this.hint.classList.add('hidden');
+    } else { this.hint.classList.add('hidden'); this.tipQueue = []; }
+    this.buff.classList.add('hidden'); this.buffKind = null; this.alert.classList.add('hidden');
     this.feed.innerHTML = '';
     this.annQ.length = 0; this.annT = 0; this.ann.classList.remove('show');
     this.respawn.classList.add('hidden');
@@ -91,6 +99,43 @@ export class Hud {
   }
 
   hide() { this.root.classList.add('hidden'); }
+
+  // Short tips for the first matches. Each one waits for its moment and is ticked off for
+  // good once the player has done it.
+  buildTips(me) {
+    const done = (this.app && this.app.settings.tips) || {};
+    const h = me.hero;
+    const all = [
+      { id: 'pack', text: 'Hold <kbd>LMB</kbd> until the ring turns gold: a <b>packed snowball</b> hits harder and pushes more.', when: () => true, did: (p) => p.throwC >= 0.95 },
+      { id: 'sp_' + h.id, text: `<kbd>RMB</kbd> throws your special, <b>${esc(h.special.name)}</b>. ${esc(h.special.desc)}`, when: (p) => p.cd.special === 0, did: (p) => p.cd.special > 0 },
+      { id: 'ex_' + h.id, text: `<kbd>SPACE</kbd> is <b>${esc(h.extra.name)}</b>. ${esc(h.extra.desc)}`, when: (p) => p.cd.extra === 0, did: (p) => p.cd.extra > 0 },
+      { id: 'gift', text: 'A <b>present</b> has landed on the centre line. Walk over it for a power-up.', when: (p, w) => w.gift && w.gift.t <= 0, did: (p) => !!p.gift, until: (w) => w.gift.t > 0 },
+      { id: 'cocoa', text: 'You are getting cold. Grab a mug of <b>hot cocoa</b> (red dots on the map).', when: (p) => p.hp < p.hero.hp * 0.45, did: (p) => p.hp > p.hero.hp * 0.7 },
+    ];
+    return all.filter((t) => !done[t.id]);
+  }
+
+  updateTips(w, me, dt) {
+    if (this.hintT > 0 || !this.tipQueue) return;
+    if (this.tip) {
+      const t = this.tip;
+      this.tipT -= dt;
+      const did = me.alive && t.did(me, w);
+      if (did || this.tipT <= 0 || (t.until && t.until(w))) {
+        if (did && this.app) { this.app.settings.tips[t.id] = 1; this.app.save(); }
+        this.tipQueue = this.tipQueue.filter((x) => x !== t);
+        this.tip = null; this.tipPause = did ? 2 : 5; this.hint.classList.add('hidden');
+      }
+      return;
+    }
+    if ((this.tipPause = (this.tipPause || 0) - dt) > 0 || !me.alive || w.phase !== 'play') return;
+    const t = this.tipQueue.find((x) => x.when(me, w));
+    if (!t) return;
+    if (t.did(me, w)) { this.tipQueue = this.tipQueue.filter((x) => x !== t); return; }
+    this.tip = t; this.tipT = 13;
+    this.hint.innerHTML = '<div class="tip">' + t.text + '</div>';
+    this.hint.classList.remove('hidden');
+  }
 
   setScore(world) {
     for (const t of [0, 1]) {
@@ -135,6 +180,12 @@ export class Hud {
         const mine = me ? me.team === e.team : true;
         this.announce('GOAL!', `${TEAM[e.team].name} scores${s ? ' — ' + s.name : ''}`, 2.6, 'goal t' + e.team + (mine ? '' : ' against'));
         this.feedLine(`<b class="t${e.team}">${TEAM[e.team].name}</b> <span>scored${s ? ' (' + esc(s.name) + ')' : ''}</span>`);
+        break;
+      }
+      case 'gift': {
+        const p = w.byId.get(e.id), def = GIFTS[e.kind];
+        if (e.id === meId) this.announce(def.name + '!', def.desc, 1.8, 'good');
+        this.feedLine(`${this.nameTag(p)} <span>opened</span> <b class="gold">${def.name}</b>`);
         break;
       }
       case 'overtime': this.announce('OVERTIME', 'Next goal wins. Pushes are twice as strong.', 3, 'go'); break;
@@ -228,6 +279,25 @@ export class Hud {
       }
     }
     if (!show) this.arrow.className = 'ballarrow hidden';
+    // lane tracker, defence warning, music tension
+    if (b.active) this.lane.lastChild.style.left = Math.max(0, Math.min(100, (b.x + HALF_W) / (2 * HALF_W) * 100)) + '%';
+    this.lane.classList.toggle('off', !b.active);
+    this.lane.lastChild.className = b.lastTeam >= 0 ? 't' + b.lastTeam : '';
+    const near = b.active && w.phase === 'play' ? Math.abs(b.x) / HALF_W : 0;
+    if (w.phase === 'play') setIntensity(near > 0.55 || w.overtime || w.timeLeft < 1800 ? 1 : 0);
+    if (me) {
+      const own = me.team === 0 ? -1 : 1;
+      const danger = near > 0.6 && b.x * own > 0, chance = near > 0.6 && b.x * own < 0;
+      const txt = danger ? 'Defend the fort!' : chance ? 'Push it in!' : '';
+      if (txt !== this.alertTxt) { this.alertTxt = txt; this.alert.textContent = txt; this.alert.className = 'alert ' + (danger ? 'bad' : chance ? 'good' : 'hidden'); if (danger) sfx.warn(); }
+      if (me.gift !== this.buffKind) {
+        this.buffKind = me.gift;
+        this.buff.classList.toggle('hidden', !me.gift);
+        if (me.gift) { this.buff.innerHTML = ''; this.buff.append(iconCanvas(me.gift, 40), el('div', '', `<b>${GIFTS[me.gift].name}</b><i><u></u></i>`)); }
+      }
+      if (me.gift) this.buff.querySelector('u').style.width = me.giftT / GIFTS[me.gift].time * 100 + '%';
+      this.updateTips(w, me, dt);
+    }
     this.drawMini(w, me);
     if (this.boardOpen) this.fillBoard(w, meId);
   }
@@ -244,10 +314,12 @@ export class Hud {
     c.fillStyle = 'rgba(90,110,140,0.7)';
     for (const o of MAP.circles) if (o.kind === 'rock') { c.beginPath(); c.arc(X(o.x), Y(o.y), o.r * sx, 0, 7); c.fill(); }
     for (const k of w.pickups) if (k.t <= 0) { c.fillStyle = '#ff5a4d'; c.fillRect(X(k.x) - 3, Y(k.y) - 3, 6, 6); }
+    const g = w.gift;
+    if (g) { const s = g.t <= 0 ? 6 + Math.sin(performance.now() / 160) * 1.5 : 3.5; c.globalAlpha = g.t <= 0 ? 1 : 0.4; c.fillStyle = '#e8364f'; c.fillRect(X(g.x) - s, Y(g.y) - s, s * 2, s * 2); c.fillStyle = '#ffd95e'; c.fillRect(X(g.x) - s * 0.25, Y(g.y) - s, s * 0.5, s * 2); c.globalAlpha = 1; }
     const b = w.ball;
     if (b.active) { c.fillStyle = '#ffffff'; c.strokeStyle = '#101c38'; c.lineWidth = 2; c.beginPath(); c.arc(X(b.x), Y(b.y), Math.max(5, b.r * sx * 1.3), 0, 7); c.fill(); c.stroke(); }
     for (const p of w.players) {
-      if (!p.alive) continue;
+      if (!p.alive || (p.stealthT > 0 && me && p.team !== me.team)) continue;
       c.fillStyle = TEAM[p.team].main; c.strokeStyle = me && p.id === me.id ? '#ffffff' : '#101c38'; c.lineWidth = me && p.id === me.id ? 2.5 : 1.5;
       c.beginPath(); c.arc(X(p.x), Y(p.y), me && p.id === me.id ? 5.5 : 4.2, 0, 7); c.fill(); c.stroke();
     }

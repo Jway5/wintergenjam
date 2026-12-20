@@ -2,9 +2,9 @@
 // local game, the multiplayer host and the headless balance tool. One call to step() is
 // one tick (1/60 s).
 
-import { clamp, len, dist, dist2, angDiff, makeRng, circleBox, circleCircle, lerp } from './geom.js';
-import { MAP, HALF_W, HALF_H, GOAL_HALF, GOAL_DEPTH, onIce, hitStatic, resolveStatic, nearestFree, isFree, insideArena, repelStatic } from './map.js';
-import { HEROES, BASIC, PROJ, S } from './heroes.js';
+import { clamp, len, dist, dist2, angDiff, makeRng, circleBox, circleCircle, lerp, segCircle } from './geom.js';
+import { MAP, HALF_W, HALF_H, GOAL_HALF, GOAL_DEPTH, onIce, hitStatic, resolveStatic, nearestFree, isFree, insideArena, repelStatic, lineFree } from './map.js';
+import { HEROES, BASIC, PROJ, GIFTS, GIFT_IDS, S } from './heroes.js';
 
 export const TPS = 60;
 export const DT = 1 / TPS;
@@ -19,19 +19,25 @@ export const RULES = {
   regenDelay: 5 * S,
   regenPerSec: 3,
   pickupHeal: 35,
-  pickupRespawn: 20 * S,
+  pickupRespawn: 28 * S,
+  giftFirst: 20 * S,
+  giftEvery: 30 * S,
   freezeImmune: 90,
   assistWindow: 8 * S,
 };
 
 export const BALL = {
   r0: 1.3, rMax: 2.0, growPerUnit: 0.008, stuckTicks: 14 * S,
-  pushScale: 2.05, maxSpeed: 11,
+  pushScale: 2.2, maxSpeed: 11,
   frictionSnow: 0.5, frictionIce: 0.15,
   restitution: 0.55,
   crushSpeed: 3.2, crushBase: 6, crushPerSpeed: 3.2, crushCd: 48,
   lockTicks: 2 * S,
 };
+
+const ABILITIES = ['basic', 'special', 'extra'];
+const CANNON_R = 0.6;
+const BUFFER = 9; // ticks a button press is remembered
 
 const _res = { x: 0, y: 0, nx: 0, ny: 0, hit: false };
 
@@ -46,6 +52,8 @@ export class World {
     this.projectiles = [];
     this.zones = [];
     this.pickups = MAP.pickups.map((p, i) => ({ id: i, x: p.x, y: p.y, t: 8 * S }));
+    this.gift = { i: this.rng() < 0.5 ? 0 : 1, x: 0, y: 0, t: RULES.giftFirst, kind: null };
+    this.gift.x = MAP.gifts[this.gift.i].x; this.gift.y = MAP.gifts[this.gift.i].y;
     this.score = [0, 0];
     this.goalsToWin = opts.goalsToWin ?? RULES.goalsToWin;
     this.matchTicks = opts.matchTicks ?? RULES.matchTicks;
@@ -75,7 +83,9 @@ export class World {
       cast: null, charging: false, charge: 0, recover: 0, lastThrow: -999, throwC: 0,
       stunT: 0, frozen: false, freezeImmuneT: 0, rootT: 0, slowT: 0, slowMult: 1, hasteT: 0, hasteMult: 1,
       invulnT: RULES.spawnProtect, reflectT: 0, armorT: 0, armorMult: 1,
+      shieldT: 0, shieldHp: 0, shieldBy: 0, stealthT: 0, gift: null, giftT: 0,
       dash: null, leap: null, pull: null, crushCd: 0,
+      held: { basic: false, special: false, extra: false }, buf: { basic: 0, special: 0, extra: 0 },
       lastDamageTick: -9999, hitTick: -999, damagers: new Map(), lastHitBy: 0,
       streak: 0, lastKillTick: -9999,
       stats: newStats(),
@@ -116,7 +126,7 @@ export class World {
     } else if (this.phase === 'play') {
       if (!this.overtime && --this.timeLeft <= 0) {
         if (this.score[0] !== this.score[1]) this.finish(this.score[0] > this.score[1] ? 0 : 1);
-        else { this.overtime = true; this.ev({ e: 'overtime' }); }
+        else { this.overtime = true; this.otTick = this.tick; this.ev({ e: 'overtime' }); }
       }
     }
 
@@ -149,7 +159,8 @@ export class World {
     p.x = sp.x; p.y = sp.y; p.vx = p.vy = p.kx = p.ky = 0; p.z = 0;
     p.hp = p.hero.hp; p.alive = true;
     p.invulnT = RULES.spawnProtect;
-    p.stunT = 0; p.frozen = false; p.rootT = 0; p.slowT = 0; p.hasteT = 0; p.reflectT = 0; p.armorT = 0;
+    p.stunT = 0; p.frozen = false; p.rootT = 0; p.slowT = 0; p.hasteT = 0; p.reflectT = 0; p.armorT = 0; p.shieldT = 0; p.shieldHp = 0; p.stealthT = 0;
+    p.buf.basic = p.buf.special = p.buf.extra = 0; p.gift = null; p.giftT = 0;
     p.cast = null; p.charging = false; p.charge = 0; p.dash = p.leap = p.pull = null;
     p.damagers.clear(); p.lastHitBy = 0;
     this.ev({ e: 'respawn', id: p.id, x: p.x, y: p.y });
@@ -173,6 +184,15 @@ export class World {
     if (p.hasteT > 0) p.hasteT--;
     if (p.rootT > 0) p.rootT--;
     if (p.freezeImmuneT > 0) p.freezeImmuneT--;
+    if (p.shieldT > 0 && --p.shieldT === 0) { p.shieldHp = 0; this.ev({ e: 'unshield', id: p.id, x: p.x, y: p.y, broken: false }); }
+    if (p.giftT > 0 && --p.giftT === 0) p.gift = null;
+    if (p.stealthT > 0 && --p.stealthT === 0) this.ev({ e: 'emerge', id: p.id, x: p.x, y: p.y });
+    // a press shortly before a button is usable still counts (input buffer)
+    for (const k of ABILITIES) {
+      if (inp[k] && !p.held[k]) p.buf[k] = BUFFER;
+      else if (p.buf[k] > 0) p.buf[k]--;
+      p.held[k] = inp[k];
+    }
     if (p.stunT > 0) {
       if (--p.stunT === 0) { if (p.frozen) { p.frozen = false; p.freezeImmuneT = RULES.freezeImmune; this.ev({ e: 'thaw', id: p.id, x: p.x, y: p.y }); } }
     }
@@ -200,13 +220,15 @@ export class World {
       let sp = p.hero.speed;
       if (p.slowT > 0) sp *= p.slowMult;
       if (p.hasteT > 0) sp *= p.hasteMult;
+      const skates = p.gift === 'skates';
+      if (skates) sp *= GIFTS.skates.speed;
       if (p.charging) sp *= BASIC.moveMult;
       if (p.cast) sp *= p.cast.move;
       let mx = inp.mx, my = inp.my;
       const ml = len(mx, my);
       if (ml > 1) { mx /= ml; my /= ml; }
       if (stunned || p.rootT > 0) { mx = 0; my = 0; }
-      const ice = onIce(p.x, p.y);
+      const ice = onIce(p.x, p.y) && !skates;
       let acc = (ice ? 15 : 70) * DT;
       if (stunned) acc = (ice ? 2.5 : 70) * DT;
       const tx = mx * sp, ty = my * sp;
@@ -276,30 +298,39 @@ export class World {
       return;
     }
     if (p.charging) {
-      if (inp.extra && p.cd.extra === 0) { p.charging = false; p.charge = 0; this.startCast(p, 'extra', aimAng); return; }
-      if (inp.special && p.cd.special === 0) { p.charging = false; p.charge = 0; this.startCast(p, 'special', aimAng); return; }
-      p.charge++;
+      if ((inp.extra || p.buf.extra > 0) && p.cd.extra === 0) { p.charging = false; p.charge = 0; this.startCast(p, 'extra', aimAng); return; }
+      if ((inp.special || p.buf.special > 0) && p.cd.special === 0) { p.charging = false; p.charge = 0; this.startCast(p, 'special', aimAng); return; }
+      p.charge += p.gift === 'mitts' ? GIFTS.mitts.pack : 1;
       if (!inp.basic || p.charge >= BASIC.chargeHold) {
-        const c = p.charge < BASIC.tapBelow ? 0 : clamp(p.charge / BASIC.chargeMax, 0, 1);
+        const c = p.charge < BASIC.tapBelow && p.gift !== 'mitts' ? 0 : clamp(p.charge / BASIC.chargeMax, 0, 1);
         p.charging = false; p.charge = 0;
         this.startCast(p, 'basic', aimAng, c);
       }
       return;
     }
     if (p.recover > 0) return;
-    if (inp.extra && p.cd.extra === 0) this.startCast(p, 'extra', aimAng);
-    else if (inp.special && p.cd.special === 0) this.startCast(p, 'special', aimAng);
-    else if (inp.basic && p.cd.basic === 0) { p.charging = true; p.charge = 0; p.invulnT = 0; }
+    if ((inp.extra || p.buf.extra > 0) && p.cd.extra === 0) this.startCast(p, 'extra', aimAng);
+    else if ((inp.special || p.buf.special > 0) && p.cd.special === 0) this.startCast(p, 'special', aimAng);
+    else if ((inp.basic || p.buf.basic > 0) && p.cd.basic === 0) { p.charging = true; p.charge = 0; p.invulnT = 0; p.buf.basic = 0; this.reveal(p); }
   }
 
   startCast(p, ab, aimAng, c = 0) {
     const def = ab === 'basic' ? BASIC : p.hero[ab];
     p.invulnT = 0;
+    p.buf[ab] = 0;
+    this.reveal(p);
     const cast = { ab, id: def.id, t: def.windup, T: def.windup, c, move: def.moveMult ?? 0.6 };
     if (def.armor) { p.armorT = def.windup + 6; p.armorMult = def.armor; }
     this.ev({ e: 'cast', id: p.id, ab, a: def.id });
     if (def.windup <= 0) this.fire(p, cast, aimAng);
     else p.cast = cast;
+  }
+
+  // Throwing or being hit brings a hidden hero back into view.
+  reveal(p) {
+    if (p.stealthT <= 0) return;
+    p.stealthT = 0; p.hasteT = 0;
+    this.ev({ e: 'emerge', id: p.id, x: p.x, y: p.y });
   }
 
   fire(p, cast, ang) {
@@ -323,6 +354,7 @@ export class World {
         break;
       }
       case 'skipper': case 'boulder': case 'icicle': case 'freeze': case 'jingle': case 'hook':
+      case 'drift': case 'sap': case 'curve': case 'splash':
         this.spawnProj(p, def.proj, ang, PROJ[def.proj]);
         break;
       case 'flurry': {
@@ -362,6 +394,7 @@ export class World {
           this.knock(t, nx, ny, def.kb);
           this.slow(t, def.slow[0], def.slow[1]);
         }
+        for (const z of this.zones) if (z.kind === 'cannon' && z.team !== p.team && dist(p.x, p.y, z.x, z.y) < def.radius + z.r) z.hp -= def.dmg;
         const b = this.ball;
         if (b.active) {
           const d = dist(p.x, p.y, b.x, b.y);
@@ -431,6 +464,46 @@ export class World {
         }
         const b = this.ball;
         if (b.active && inCone(b.x, b.y, b.r)) this.pushBall(dx, dy, def.ballPush, p);
+        break;
+      }
+      case 'howl': {
+        this.ev({ e: 'howl', id: p.id, x: p.x, y: p.y, r: def.radius, team: p.team });
+        for (const t of this.players) {
+          if (t.team !== p.team || !t.alive || dist(p.x, p.y, t.x, t.y) > def.radius) continue;
+          t.hasteMult = def.haste[0]; t.hasteT = def.haste[1];
+          t.slowT = 0; t.rootT = 0;
+        }
+        break;
+      }
+      case 'cannon': {
+        let tx = inp.ax - p.x, ty = inp.ay - p.y;
+        const tl = len(tx, ty), rr = Math.min(tl, def.range);
+        let cx = p.x, cy = p.y;
+        if (tl > 1e-3) { cx += tx / tl * rr; cy += ty / tl * rr; }
+        const f = nearestFree(clamp(cx, -HALF_W + 1, HALF_W - 1), clamp(cy, -HALF_H + 1, HALF_H - 1), 0.6);
+        this.zones.push({ id: this.nextId++, kind: 'cannon', x: f.x, y: f.y, r: CANNON_R, ang, team: p.team, owner: p.id, life: def.life, maxLife: def.life, hp: def.hp, next: 24, rate: def.rate, reach: def.reach });
+        this.ev({ e: 'build', x: f.x, y: f.y });
+        break;
+      }
+      case 'dive': {
+        p.stealthT = def.time;
+        p.hasteT = def.haste[1]; p.hasteMult = def.haste[0];
+        p.slowT = 0; p.rootT = 0;
+        this.ev({ e: 'dive', id: p.id, x: p.x, y: p.y });
+        break;
+      }
+      case 'bubble': {
+        // the ally closest to the cursor, within reach; Sunny when nobody fits
+        let who = p, best = 3.2;
+        for (const t of this.players) {
+          if (t.team !== p.team || !t.alive || dist(p.x, p.y, t.x, t.y) > def.range) continue;
+          const d = dist(inp.ax, inp.ay, t.x, t.y);
+          if (d < best) { best = d; who = t; }
+        }
+        who.shieldT = def.time; who.shieldHp = def.shield; who.shieldBy = p.id;
+        who.slowT = 0; who.rootT = 0;
+        if (who.frozen) { who.stunT = 0; who.frozen = false; this.ev({ e: 'thaw', id: who.id, x: who.x, y: who.y }); }
+        this.ev({ e: 'bubble', id: who.id, x: who.x, y: who.y });
         break;
       }
       case 'reflect': {
@@ -545,6 +618,16 @@ export class World {
     if (!t.alive || t.invulnT > 0 || t.leap) return 0;
     if (t.armorT > 0) amount *= t.armorMult;
     if (amount <= 0) return 0;
+    this.reveal(t);
+    if (t.shieldT > 0) {
+      const soak = Math.min(t.shieldHp, amount);
+      t.shieldHp -= soak; amount -= soak;
+      const by = this.byId.get(t.shieldBy);
+      if (by) by.stats.heal += soak;
+      if (t.shieldHp <= 0) { t.shieldT = 0; this.ev({ e: 'unshield', id: t.id, x: t.x, y: t.y, broken: true }); }
+      else this.ev({ e: 'soak', id: t.id, a: soak, x: t.x, y: t.y });
+      if (amount <= 0) return 0;
+    }
     t.hp -= amount;
     t.lastDamageTick = this.tick;
     t.hitTick = this.tick;
@@ -563,6 +646,7 @@ export class World {
     t.respawnT = RULES.respawnTicks;
     t.cast = null; t.charging = false; t.dash = t.leap = t.pull = null;
     t.stunT = 0; t.frozen = false; t.reflectT = 0; t.z = 0;
+    t.shieldT = 0; t.shieldHp = 0; t.stealthT = 0; t.gift = null; t.giftT = 0;
     t.stats.d++;
     let killer = src && src.team !== t.team ? src : null;
     if (!killer && t.lastHitBy) {
@@ -598,7 +682,7 @@ export class World {
   }
 
   freeze(t, ticks, src) {
-    if (!this.targetable(t)) return;
+    if (!this.targetable(t) || t.shieldT > 0) return;
     if (t.freezeImmuneT > 0 || t.frozen) { this.slow(t, 0.6, ticks); return; }
     t.stunT = Math.max(t.stunT, ticks);
     t.frozen = true;
@@ -606,8 +690,15 @@ export class World {
     this.ev({ e: 'freeze', id: t.id, x: t.x, y: t.y });
   }
 
+  root(t, ticks) {
+    if (!this.targetable(t) || t.shieldT > 0) return;
+    t.rootT = Math.max(t.rootT, ticks);
+    t.dash = null;
+    this.ev({ e: 'root', id: t.id, x: t.x, y: t.y });
+  }
+
   slow(t, mult, ticks) {
-    if (!t.alive) return;
+    if (!t.alive || t.shieldT > 0) return;
     if (t.slowT <= 0 || mult <= t.slowMult) { t.slowMult = mult; t.slowT = Math.max(t.slowT, ticks); }
   }
 
@@ -628,9 +719,10 @@ export class World {
       x: p.x + dx * off, y: p.y + dy * off, vx: dx * d.speed, vy: dy * d.speed, z: 0.9,
       r: d.r, dmg: d.dmg, life: Math.round(d.range / d.speed * TPS), maxLife: 0,
       hits: [], pierce: d.pierce || 0, bounces: d.bounces || 0, push: d.push || 0, kb: d.kb || 0, c: d.c || 0,
-      dist: 0, lob: null,
+      dist: 0, lob: null, back: false,
     };
     q.maxLife = q.life;
+    if (kind === 'curve') q.life = 240; // ends when it is caught, not by range
     this.projectiles.push(q);
     return q;
   }
@@ -669,11 +761,43 @@ export class World {
       const dd = dist(q.x, q.y, b.x, b.y);
       if (dd < d.aoe + b.r) this.pushBall((b.x - q.x) / (dd || 1), (b.y - q.y) / (dd || 1), d.push * (1 - 0.5 * clamp(dd / (d.aoe + b.r), 0, 1)), owner);
     }
-    for (const z of this.zones) if (z.kind === 'wall' && z.team !== q.team && dist(q.x, q.y, z.x, z.y) < d.aoe + z.hw) z.hp -= d.dmg;
+    for (const z of this.zones) if ((z.kind === 'wall' || z.kind === 'cannon') && z.team !== q.team && dist(q.x, q.y, z.x, z.y) < d.aoe + (z.hw || z.r)) z.hp -= d.dmg;
     return true;
   }
 
+  // What happens where a bursting snowball lands: deep snow, or a splash.
+  burst(q, def) {
+    const owner = this.byId.get(q.owner);
+    if (q.kind === 'drift') {
+      this.zones.push({ id: this.nextId++, kind: 'drift', x: q.x, y: q.y, r: def.zoneR, team: q.team, owner: q.owner, life: def.zoneLife, maxLife: def.zoneLife, mult: def.zoneSlow });
+      this.ev({ e: 'drift', x: q.x, y: q.y, r: def.zoneR, team: q.team });
+    } else if (q.kind === 'splash') {
+      this.ev({ e: 'splash', x: q.x, y: q.y, r: def.aoe, team: q.team });
+      for (const t of this.players) {
+        if (t.team === q.team || !this.targetable(t)) continue;
+        const d = dist(q.x, q.y, t.x, t.y);
+        if (d > def.aoe + t.hero.r) continue;
+        this.damage(t, def.dmg, owner, q.kind);
+        this.knock(t, (t.x - q.x) / (d || 1) * 0.6 + q.vx / def.speed * 0.6, (t.y - q.y) / (d || 1) * 0.6 + q.vy / def.speed * 0.6, def.kb);
+      }
+      for (const z of this.zones) if ((z.kind === 'wall' || z.kind === 'cannon') && z.team !== q.team && dist(q.x, q.y, z.x, z.y) < def.aoe + (z.hw ? z.hw * 0.7 : z.r)) z.hp -= def.dmg;
+    }
+  }
+
+  // Lumi's snowball turns around at the end of its range or when something stops it.
+  turnBack(q) { q.back = true; q.hits = []; this.ev({ e: 'bounce', x: q.x, y: q.y }); }
+
   updateFlat(q) {
+    if (q.kind === 'curve') {
+      const o = this.byId.get(q.owner), d0 = PROJ.curve;
+      if (!q.back && q.dist >= d0.range) this.turnBack(q);
+      if (q.back) {
+        if (!o || !o.alive) { this.ev({ e: 'puff', x: q.x, y: q.y, r: q.r, k: q.kind }); return true; }
+        const dx = o.x - q.x, dy = o.y - q.y, d = len(dx, dy) || 1;
+        if (d < o.hero.r + q.r + 0.15) { this.ev({ e: 'caught', id: o.id, x: o.x, y: o.y }); return true; }
+        q.vx = dx / d * d0.speed * 1.1; q.vy = dy / d * d0.speed * 1.1;
+      }
+    }
     const sp = len(q.vx, q.vy);
     const steps = Math.max(1, Math.ceil(sp * DT / (q.r * 0.9)));
     const def = PROJ[q.kind];
@@ -685,13 +809,15 @@ export class World {
       let h = hitStatic(q.x, q.y, q.r * 0.8);
       if (!h) {
         for (const z of this.zones) {
-          if (z.kind !== 'wall' || z.team === q.team || z.hp <= 0) continue;
-          h = circleBox(q.x, q.y, q.r, z);
-          if (h) { z.hp -= q.dmg; break; }
+          if ((z.kind !== 'wall' && z.kind !== 'cannon') || z.team === q.team || z.hp <= 0) continue;
+          h = z.kind === 'wall' ? circleBox(q.x, q.y, q.r, z) : circleCircle(q.x, q.y, q.r, z.x, z.y, z.r);
+          if (h) { if (q.kind !== 'splash') z.hp -= q.dmg; break; }
         }
       }
       if (h) {
         if (q.bounces > 0) { this.bounceProj(q, h, def); continue; }
+        if (q.kind === 'curve' && !q.back) { q.x += h.nx * (h.depth + 0.05); q.y += h.ny * (h.depth + 0.05); this.turnBack(q); return false; }
+        if (q.kind === 'drift' || q.kind === 'splash') this.burst(q, def);
         this.ev({ e: 'puff', x: q.x, y: q.y, r: q.r, k: q.kind });
         return true;
       }
@@ -716,6 +842,13 @@ export class World {
           if (q.kind === 'boulder') push = lerp(def.push, def.pushMax, clamp(q.dist / def.full, 0, 1));
           this.pushBall(vx * 0.55 + nx * 0.45, vy * 0.55 + ny * 0.45, push, owner);
           if (q.bounces > 0) { this.bounceProj(q, { nx: -nx, ny: -ny, depth: q.r + b.r - d }, def); continue; }
+          if (q.kind === 'drift' || q.kind === 'splash') this.burst(q, def);
+          if (q.kind === 'curve' && !q.back) {
+            this.ev({ e: 'ballhit', x: q.x, y: q.y, p: q.push, k: q.kind });
+            q.x = b.x - nx * (b.r + q.r + 0.05); q.y = b.y - ny * (b.r + q.r + 0.05);
+            this.turnBack(q);
+            return false;
+          }
         }
         this.ev({ e: 'ballhit', x: q.x, y: q.y, p: q.push, k: q.kind });
         return true;
@@ -736,13 +869,18 @@ export class World {
           q.vx *= 1.15; q.vy *= 1.15;
           q.team = t.team; q.owner = t.id; q.hits = []; q.life = Math.max(q.life, Math.round(q.maxLife * 0.8));
           this.ev({ e: 'reflect', x: q.x, y: q.y, id: t.id });
+          if (q.kind === 'curve') { q.back = false; q.dist = 0; }
           break;
         }
         if (this.hitPlayer(q, t, def, ally)) return true;
       }
     }
     if (q.kind === 'boulder') q.r = Math.min(def.rMax, q.r + def.grow * DT);
-    if (--q.life <= 0) { this.ev({ e: 'puff', x: q.x, y: q.y, r: q.r * 0.7, k: q.kind }); return true; }
+    if (--q.life <= 0) {
+      if (q.kind === 'drift' || q.kind === 'splash') this.burst(q, def);
+      this.ev({ e: 'puff', x: q.x, y: q.y, r: q.r * 0.7, k: q.kind });
+      return true;
+    }
     return false;
   }
 
@@ -766,6 +904,7 @@ export class World {
       this.ev({ e: 'heal', id: t.id, a: done, x: t.x, y: t.y });
       return true;
     }
+    if (q.kind === 'splash') { this.ev({ e: 'hit', x: q.x, y: q.y, k: q.kind, c: 1, id: t.id }); this.burst(q, def); return true; }
     let dmg = q.dmg;
     if (q.kind === 'boulder') dmg = lerp(def.dmg, def.dmgMax, clamp(q.dist / def.full, 0, 1));
     this.ev({ e: 'hit', x: q.x, y: q.y, k: q.kind, c: q.c, id: t.id });
@@ -774,11 +913,13 @@ export class World {
     const vx = q.vx / sp, vy = q.vy / sp;
     if (def && def.slow) this.slow(t, def.slow[0], def.slow[1]);
     if (def && def.freeze) this.freeze(t, def.freeze, owner);
+    if (def && def.root) this.root(t, def.root);
+    if (q.kind === 'drift') this.burst(q, def);
     if (q.kind === 'boulder') {
       const side = (t.x - q.x) * -vy + (t.y - q.y) * vx >= 0 ? 1 : -1;
       this.knock(t, vx * 0.5 - vy * side * 0.8, vy * 0.5 + vx * side * 0.8, q.kb);
     } else if (q.kb > 0) this.knock(t, vx, vy, q.kb);
-    if (q.kind === 'hook' && owner && owner.alive && t.alive) {
+    if (q.kind === 'hook' && owner && owner.alive && t.alive && t.shieldT <= 0) {
       const d = dist(owner.x, owner.y, t.x, t.y) || 1;
       const gap = owner.hero.r + t.hero.r + 0.5;
       if (d > gap) {
@@ -810,11 +951,41 @@ export class World {
           if (done > 0.5) this.ev({ e: 'warm', id: t.id, x: t.x, y: t.y });
         }
       }
-      if (z.life <= 0 || (z.kind === 'wall' && z.hp <= 0)) {
+      if (z.kind === 'drift') {
+        for (const t of this.players) {
+          if (t.team === z.team || !this.targetable(t)) continue;
+          if (dist2(z.x, z.y, t.x, t.y) < (z.r + t.hero.r * 0.5) ** 2) this.slow(t, z.mult, 10);
+        }
+        const b = this.ball;
+        if (b.active && dist2(z.x, z.y, b.x, b.y) < (z.r + b.r * 0.4) ** 2) { const k = Math.exp(-1.6 * DT); b.vx *= k; b.vy *= k; }
+      }
+      if (z.kind === 'cannon') this.updateCannon(z);
+      if (z.life <= 0 || ((z.kind === 'wall' || z.kind === 'cannon') && z.hp <= 0)) {
         this.ev({ e: 'zoneend', k: z.kind, x: z.x, y: z.y, ang: z.ang || 0, broken: z.life > 0 });
         this.zones.splice(i, 1);
       }
     }
+  }
+
+  updateCannon(z) {
+    const b = this.ball;
+    if (b.active && dist2(z.x, z.y, b.x, b.y) < (z.r + b.r) ** 2) { z.hp = 0; return; } // rolled flat
+    if (--z.next > 0 || this.phase === 'countdown') return;
+    let best = null, bd = z.reach;
+    for (const t of this.players) {
+      if (t.team === z.team || !this.targetable(t) || t.stealthT > 0) continue;
+      const d = dist(z.x, z.y, t.x, t.y);
+      if (d < bd && lineFree(z.x, z.y, t.x, t.y, 0.2) && !(b.active && segCircle(z.x, z.y, t.x, t.y, b.x, b.y, b.r))) { bd = d; best = t; }
+    }
+    if (!best) { z.next = 8; return; }
+    z.next = z.rate;
+    const owner = this.byId.get(z.owner);
+    if (!owner) return;
+    const time = bd / PROJ.cannon.speed * 0.7;
+    z.ang = Math.atan2(best.y + best.vy * time - z.y, best.x + best.vx * time - z.x);
+    const q = this.spawnProj(owner, 'cannon', z.ang, PROJ.cannon);
+    q.x = z.x + Math.cos(z.ang) * 0.8; q.y = z.y + Math.sin(z.ang) * 0.8;
+    this.ev({ e: 'shot', x: q.x, y: q.y, ang: z.ang });
   }
 
   // ------------------------------------------------------------------ the big ball
@@ -824,6 +995,7 @@ export class World {
     if (!b.active || b.lockT > 0 || this.phase !== 'play') return;
     if (b.frozenT > 0) return;
     const l = len(nx, ny) || 1;
+    if (src && src.gift === 'plough') power *= GIFTS.plough.push;
     const mass = b.r / BALL.r0;
     const dv = power * BALL.pushScale * this.pace() / mass;
     b.vx += nx / l * dv; b.vy += ny / l * dv;
@@ -833,10 +1005,10 @@ export class World {
     if (src) { b.lastPusher = src.id; b.lastTeam = src.team; src.stats.push += power; }
   }
 
-  // Pushes get stronger as the match goes on, so a game cannot stall: +10 % per minute,
-  // and double strength in overtime.
+  // Pushes get stronger as the match goes on, so a game cannot stall: +12 % per minute,
+  // and in overtime from double strength upwards.
   pace() {
-    if (this.overtime) return 2;
+    if (this.overtime) return 2 + (this.tick - this.otTick) / (30 * S);
     return 1 + 0.12 * (this.matchTicks - this.timeLeft) / (60 * S);
   }
 
@@ -888,8 +1060,7 @@ export class World {
       if (!p.alive || p.leap) continue;
       const h = circleCircle(p.x, p.y, p.hero.r, b.x, b.y, b.r);
       if (!h) continue;
-      const approach = -(b.vx * -h.nx + b.vy * -h.ny); // ball speed towards the player
-      const toward = b.vx * h.nx + b.vy * h.ny;
+      const toward = b.vx * h.nx + b.vy * h.ny; // ball speed towards the player
       if (toward > BALL.crushSpeed && p.crushCd <= 0 && p.invulnT <= 0) {
         p.crushCd = BALL.crushCd;
         const src = this.byId.get(b.lastPusher);
@@ -905,7 +1076,6 @@ export class World {
       p.x += h.nx * h.depth; p.y += h.ny * h.depth;
       resolveStatic(p.x, p.y, p.hero.r, _res);
       p.x = _res.x; p.y = _res.y;
-      void approach;
     }
 
     // goals: the ball's centre has to cross the line inside the mouth
@@ -953,7 +1123,26 @@ export class World {
 
   // ------------------------------------------------------------------ pickups
 
+  updateGift() {
+    const g = this.gift;
+    if (g.t > 0) {
+      if (this.phase !== 'play') return;
+      if (--g.t === 0) { g.kind = GIFT_IDS[(this.rng() * GIFT_IDS.length) | 0]; this.ev({ e: 'giftspawn', x: g.x, y: g.y }); }
+      return;
+    }
+    for (const p of this.players) {
+      if (!p.alive || p.leap || dist2(p.x, p.y, g.x, g.y) > (p.hero.r + 0.8) ** 2) continue;
+      const def = GIFTS[g.kind];
+      p.gift = g.kind; p.giftT = def.time;
+      if (def.shield) { p.shieldHp = def.shield; p.shieldT = def.time; p.shieldBy = 0; p.slowT = 0; p.rootT = 0; }
+      this.ev({ e: 'gift', id: p.id, kind: g.kind, x: g.x, y: g.y });
+      g.i = 1 - g.i; g.x = MAP.gifts[g.i].x; g.y = MAP.gifts[g.i].y; g.t = RULES.giftEvery; g.kind = null;
+      return;
+    }
+  }
+
   updatePickups() {
+    this.updateGift();
     for (const k of this.pickups) {
       if (k.t > 0) { if (--k.t === 0) this.ev({ e: 'pickupspawn', x: k.x, y: k.y }); continue; }
       for (const p of this.players) {

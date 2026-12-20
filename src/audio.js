@@ -96,6 +96,7 @@ export const sfx = {
   horn() { tone(220, 0.5, 0.25, 'sawtooth'); tone(277, 0.5, 0.2, 'sawtooth'); },
   tick() { tone(880, 0.07, 0.16, 'square'); },
   go() { tone(1320, 0.3, 0.22, 'square'); tone(1760, 0.3, 0.12, 'sine'); },
+  mark(big) { if (limited('mark', 40)) return; tone(big ? 1500 : 1900, 0.05, 0.1, 'square', big ? 900 : 1500); },
   ui() { tone(700, 0.05, 0.1, 'sine', 950); },
   pick() { tone(520, 0.07, 0.14, 'sine', 780); tone(1040, 0.1, 0.08, 'sine', 0, 0.05); },
   ready() { if (limited('ready', 400)) return; tone(880, 0.09, 0.09, 'sine', 1320); },

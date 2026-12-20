@@ -84,6 +84,7 @@ export function applyEvent(R, world, e, meId) {
     case 'heal': if (e.a > 0.5) { fx.text(e.x, e.y, 1.9, '+' + Math.round(e.a), '#7dff9b', 1); fx.burst(e.x, e.y, 0.9, 6, 2.5, 0.08, { kind: 'spark', color: '#a8ffbc', up: 3 }); } break;
     case 'warm': fx.add('spark', e.x + (Math.random() - 0.5) * 0.5, e.y, 1.0, 0, 0, 1.6, 0.6, 0.09, '#a8ffbc', -0.5); break;
     case 'cocoa': fx.text(e.x, e.y, 1.6, '+' + Math.round(e.a), '#7dff9b', 1.1); fx.burst(e.x, e.y, 0.7, 8, 3, 0.1, { kind: 'spark', color: '#ffcf9a', up: 3 }); break;
+    case 'emote': R.emotes.set(e.id, { k: e.k, t: 2.2 }); break;
     case 'giftspawn': fx.ring(e.x, e.y, 0.3, 2.2, 0.4, 'rgba(255,120,140,'); fx.burst(e.x, e.y, 0.2, 12, 4, 0.2); break;
     case 'gift': fx.ring(e.x, e.y, 0.3, 2.4, 0.45, 'rgba(255,217,94,', 0.2); for (let i = 0; i < 26; i++) { const a = Math.random() * 6.283, s = 1.5 + Math.random() * 4; fx.add('dot', e.x, e.y, 0.8, Math.cos(a) * s, Math.sin(a) * s, 4 + Math.random() * 4, 1, 0.08, ['#e8364f', '#ffd95e', '#7dff9b', '#5ec8ff'][i % 4], 12); } break;
     case 'pickupspawn': fx.ring(e.x, e.y, 1.6, 0.6, 0.4, 'rgba(255,200,140,'); break;

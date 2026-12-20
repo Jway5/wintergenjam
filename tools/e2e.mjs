@@ -31,6 +31,18 @@ export default async ({ page, sleep }) => {
   await page.clickText('Back to the match'); await sleep(200);
   ok('resume', await page.eval(`!__app.paused && __app.state === 'play'`));
 
+  await page.press('Digit1');
+  ok('emote shows', await page.until('__app.renderer.emotes.size > 0', 1000));
+  // aiming at a body hits it: put a bot right of us and click on its chest
+  await page.eval(`{ const m = __app.match, w = m.world, p = ${me}, t = w.players.find((q) => q.team !== p.team); m.bots.length = 0; w.zones.length = 0;
+    for (const q of w.players) if (q !== p && q !== t) { q.x = 25; q.y = 8; } p.x = -4; p.y = 8.5; t.x = 0.5; t.y = 8.5; p.invulnT = t.invulnT = 0; t.vx = t.vy = 0; t.hp = t.hero.hp; window.__foe = t; w.ball.x = 15; w.ball.y = -5; for (const q of w.players) w.setInput(q.id, { mx: 0, my: 0, ax: 0, ay: 0 }); }`);
+  await sleep(700);
+  const at = await page.eval(`(() => { const c = __app.renderer.cam, k = c.w / innerWidth; return [c.X(__foe.x) / k, c.Y(__foe.y, 0.8) / k]; })()`);
+  await page.move(at[0], at[1]); await sleep(500);
+  const at2 = await page.eval(`(() => { const c = __app.renderer.cam, k = c.w / innerWidth; return [c.X(__foe.x) / k, c.Y(__foe.y, 0.8) / k]; })()`);
+  await page.click(at2[0], at2[1]);
+  ok('clicking on a body hits it', await page.until('__foe.hp < __foe.hero.hp', 1500));
+
   const heroes = await page.eval(`import('/src/sim/heroes.js').then((m) => m.HERO_IDS)`);
   for (const h of heroes) {
     await page.goto(`?solo&hero=${h}&seed=3&skip=5`);

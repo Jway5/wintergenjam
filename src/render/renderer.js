@@ -30,21 +30,32 @@ export class Renderer {
     this.items = [];
     this.light = new Lighting();
     this.cheer = [0, 0];
+    this.hitMark = 0; this.hitBig = false;
+    this.emotes = new Map();   // player id -> {k, t}
+    this.quality = 1; this.slowFrames = 0;
     this.resize();
   }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2) * this.quality;
     const w = Math.max(320, Math.round(this.cv.clientWidth * dpr)), h = Math.max(240, Math.round(this.cv.clientHeight * dpr));
     if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
     this.cam.resize(w, h);
     this.dpr = dpr;
   }
 
-  reset(sky) { if (sky) this.light.set(sky); this.cheer[0] = this.cheer[1] = 0; this.fx.clear(); this.decals.clear(); this.anim.clear(); this.ballTrack = null; this.cam.x = 0; this.cam.y = 0; }
+  // Lower the resolution step by step when the machine cannot keep up.
+  adapt(dt) {
+    this.slowFrames = Math.max(0, this.slowFrames + (dt > 0.024 ? 1 : -0.6));
+    if (this.slowFrames > 75 && this.quality > 0.5) { this.quality = Math.max(0.5, this.quality - 0.17); this.slowFrames = 0; this.resize(); }
+  }
+
+  reset(sky) {
+    this.emotes.clear(); if (sky) this.light.set(sky); this.cheer[0] = this.cheer[1] = 0; this.fx.clear(); this.decals.clear(); this.anim.clear(); this.ballTrack = null; this.cam.x = 0; this.cam.y = 0; }
 
   // interpolated render position
   ip(o, alpha) {
+    if (o._pred) { o._rx = o._pred.x; o._ry = o._pred.y; return; } // predicted by the network client
     if (o._px === undefined || Math.abs(o.x - o._px) > 3 || Math.abs(o.y - o._py) > 3) { o._rx = o.x; o._ry = o.y; }
     else { o._rx = o._px + (o.x - o._px) * alpha; o._ry = o._py + (o.y - o._py) * alpha; }
   }
@@ -126,9 +137,32 @@ export class Renderer {
     const vg = ctx.createRadialGradient(cam.w / 2, cam.h / 2, cam.h * 0.45, cam.w / 2, cam.h / 2, cam.h * 0.95);
     vg.addColorStop(0, 'rgba(20,40,90,0)'); vg.addColorStop(1, 'rgba(14,28,70,0.42)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, cam.w, cam.h);
+    if (me && me.alive && me.hp < me.hero.hp * 0.3) {
+      const a = 0.3 + 0.14 * Math.sin(time * 6), g = ctx.createRadialGradient(cam.w / 2, cam.h / 2, cam.h * 0.42, cam.w / 2, cam.h / 2, cam.h * 0.98);
+      g.addColorStop(0, 'rgba(225,50,60,0)'); g.addColorStop(1, 'rgba(225,50,60,' + a.toFixed(3) + ')');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, cam.w, cam.h);
+    }
     if (me && me.alive && me.frozen) { ctx.fillStyle = 'rgba(150,210,255,0.18)'; ctx.fillRect(0, 0, cam.w, cam.h); }
     if (me && !me.alive) { ctx.fillStyle = 'rgba(20,35,70,0.16)'; ctx.fillRect(0, 0, cam.w, cam.h); }
+    this.drawEmotes(world, dt);
     this.drawReticle(me, mouse);
+    this.hitMark = Math.max(0, this.hitMark - dt * 5);
+  }
+
+  drawEmotes(world, dt) {
+    const ctx = this.ctx, cam = this.cam, u = cam.scale;
+    for (const [id, e] of this.emotes) {
+      const p = world.byId.get(id);
+      e.t -= dt;
+      if (e.t <= 0 || !p || p._hidden) { this.emotes.delete(id); continue; }
+      const pop = Math.min(1, (2.2 - e.t) * 7), out = Math.min(1, e.t * 4), s = u * 0.62 * pop * out;
+      const x = cam.X(p._rx) + u * 0.75, y = cam.Y(p._ry) - u * p.hero.r * 2 * 1.75 - u * 0.25 + Math.sin(e.t * 9) * u * 0.04;
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#1d2a44'; ctx.lineWidth = Math.max(2, u * 0.05); ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(x - s * 0.55, y + s * 0.6); ctx.lineTo(x - s * 1.05, y + s * 1.25); ctx.lineTo(x - s * 0.1, y + s * 0.88); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ellipse(ctx, x, y, s, s * 0.92); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - s * 0.5, y + s * 0.55); ctx.lineTo(x - s * 0.82, y + s * 0.98); ctx.lineTo(x - s * 0.12, y + s * 0.8); ctx.closePath(); ctx.fill();
+      drawEmote(ctx, e.k, x, y, s * 0.72);
+    }
   }
 
   // walk cycles, footprints, ball track
@@ -275,8 +309,8 @@ export class Renderer {
       const c = clamp(me.charge / BASIC.chargeMax, 0, 1);
       const range = lerp(BASIC.range[0], BASIC.range[1], c), rad = lerp(BASIC.r[0], BASIC.r[1], c);
       const ang = Math.atan2(mouse.wy - me._ry, mouse.wx - me._rx);
-      const x = cam.X(me._rx), y = cam.Y(me._ry);
-      const ex = cam.X(me._rx + Math.cos(ang) * range), ey = cam.Y(me._ry + Math.sin(ang) * range);
+      const x = cam.X(me._rx), y = cam.Y(me._ry, 0.8);
+      const ex = cam.X(me._rx + Math.cos(ang) * range), ey = cam.Y(me._ry + Math.sin(ang) * range, 0.8);
       const full = c >= 1;
       ctx.strokeStyle = full ? `rgba(255,225,120,${0.5 + Math.sin(time * 18) * 0.15})` : `rgba(255,255,255,${0.22 + c * 0.25})`;
       ctx.lineWidth = rad * 2 * cam.scale * 0.8; ctx.lineCap = 'round';
@@ -634,6 +668,14 @@ export class Renderer {
     cross();
     ctx.lineWidth = Math.max(1.2, r * 0.14); ctx.strokeStyle = me && me.charging && me.charge >= BASIC.chargeMax ? '#ffd95e' : '#ffffff';
     cross();
+    if (this.hitMark > 0) {
+      const k = this.hitMark, a = r * (1.1 + (1 - k) * 0.7), b = a + r * (this.hitBig ? 1.3 : 0.9);
+      for (const [w, c] of [[r * 0.5, 'rgba(14,24,48,' + (k * 0.8).toFixed(2) + ')'], [r * 0.26, this.hitBig ? 'rgba(255,217,94,' + k.toFixed(2) + ')' : 'rgba(255,255,255,' + k.toFixed(2) + ')']]) {
+        ctx.lineWidth = w; ctx.strokeStyle = c; ctx.lineCap = 'round'; ctx.beginPath();
+        for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.moveTo(x + dx * a, y + dy * a); ctx.lineTo(x + dx * b, y + dy * b); }
+        ctx.stroke();
+      }
+    }
   }
 
   drawDebug(world) {
@@ -652,6 +694,27 @@ export class Renderer {
     if (world.ball.active) circ(world.ball.x, world.ball.y, world.ball.r, '#00ff66');
     for (const z of world.zones) if (z.r) circ(z.x, z.y, z.r, '#ffa000');
   }
+}
+
+// 0 cheer, 1 help, 2 grumpy, 3 laugh
+export function drawEmote(ctx, k, x, y, r) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(r, r); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#1d2a44'; ctx.lineWidth = 0.13;
+  if (k === 1) {
+    ctx.fillStyle = '#ff5a4d'; ctx.beginPath(); ctx.roundRect(-0.2, -0.95, 0.4, 1.15, 0.16); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0.65, 0.22, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore(); return;
+  }
+  ctx.fillStyle = k === 2 ? '#ff8a6b' : '#ffd95e'; ctx.beginPath(); ctx.arc(0, 0, 0.92, 0, 7); ctx.fill(); ctx.stroke();
+  if (k === 0) {
+    ctx.fillStyle = '#e8364f'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 0.36, 0.08); ctx.bezierCurveTo(s * 0.36 - 0.4, -0.2, s * 0.36 - 0.18, -0.52, s * 0.36, -0.3); ctx.bezierCurveTo(s * 0.36 + 0.18, -0.52, s * 0.36 + 0.4, -0.2, s * 0.36, 0.08); ctx.fill(); }
+    ctx.beginPath(); ctx.arc(0, 0.2, 0.42, 0.15, Math.PI - 0.15); ctx.stroke();
+  } else if (k === 2) {
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 0.55, -0.42); ctx.lineTo(s * 0.18, -0.2); ctx.stroke(); ctx.fillStyle = '#1d2a44'; ctx.beginPath(); ctx.arc(s * 0.34, -0.04, 0.1, 0, 7); ctx.fill(); }
+    ctx.beginPath(); ctx.arc(0, 0.62, 0.32, Math.PI + 0.25, -0.25); ctx.stroke();
+  } else {
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 0.55, -0.32); ctx.lineTo(s * 0.22, -0.16); ctx.lineTo(s * 0.55, 0); ctx.stroke(); }
+    ctx.fillStyle = '#8c1d2f'; ctx.beginPath(); ctx.arc(0, 0.18, 0.46, 0, Math.PI); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
 }
 
 export { star };

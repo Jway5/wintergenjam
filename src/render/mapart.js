@@ -28,15 +28,18 @@ function floorPath(c) {
 
 export function buildGround() {
   const cv = document.createElement('canvas');
-  cv.width = GW * G; cv.height = Math.ceil(GH * G * YS);
+  const K = 1.5; // resolution of the canvas relative to G
+  const full = { width: GW * G, height: Math.ceil(GH * G * YS) };
+  cv.width = full.width * K; cv.height = full.height * K;
   const c = cv.getContext('2d');
+  c.scale(K, K);
 
   // outside: shaded forest floor
-  const bg = c.createLinearGradient(0, 0, 0, cv.height);
+  const bg = c.createLinearGradient(0, 0, 0, full.height);
   bg.addColorStop(0, '#8fb0d0'); bg.addColorStop(0.5, '#a9c4dd'); bg.addColorStop(1, '#7f9fc2');
-  c.fillStyle = bg; c.fillRect(0, 0, cv.width, cv.height);
+  c.fillStyle = bg; c.fillRect(0, 0, full.width, full.height);
   for (let i = 0; i < 900; i++) {
-    const x = hash(i) * cv.width, y = hash(i + 0.5) * cv.height, r = 20 + hash(i + 0.25) * 90;
+    const x = hash(i) * full.width, y = hash(i + 0.5) * full.height, r = 20 + hash(i + 0.25) * 90;
     c.fillStyle = hash(i + 0.7) < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(40,70,120,0.05)';
     ellipse(c, x, y, r, r * YS); c.fill();
   }
@@ -50,7 +53,7 @@ export function buildGround() {
   c.clip();
   const fl = c.createRadialGradient(gx(0), gy(0), 100, gx(0), gy(0), gx(HALF_W) - gx(0));
   fl.addColorStop(0, '#f8fcff'); fl.addColorStop(0.7, '#edf4fb'); fl.addColorStop(1, '#dbe8f5');
-  c.fillStyle = fl; c.fillRect(0, 0, cv.width, cv.height);
+  c.fillStyle = fl; c.fillRect(0, 0, full.width, full.height);
 
   // soft drifts and hollows
   for (let i = 0; i < 520; i++) {
@@ -71,7 +74,7 @@ export function buildGround() {
     const sx = t === 0 ? -1 : 1;
     const g = c.createLinearGradient(gx(sx * (HALF_W + GOAL_DEPTH)), 0, gx(sx * 6), 0);
     g.addColorStop(0, TEAM[t].glow + '0.22)'); g.addColorStop(1, TEAM[t].glow + '0)');
-    c.fillStyle = g; c.fillRect(0, 0, cv.width, cv.height);
+    c.fillStyle = g; c.fillRect(0, 0, full.width, full.height);
   }
 
   // painted lines: centre line, centre ring, goal creases
@@ -141,7 +144,7 @@ export function buildGround() {
 
   // sparkle
   for (let i = 0; i < 2600; i++) {
-    const x = hash(i * 1.7) * cv.width, y = hash(i * 2.3) * cv.height;
+    const x = hash(i * 1.7) * full.width, y = hash(i * 2.3) * full.height;
     c.fillStyle = `rgba(255,255,255,${0.4 + hash(i * 3.1) * 0.6})`;
     c.fillRect(x, y, 2, 2);
   }

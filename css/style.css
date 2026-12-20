@@ -81,6 +81,8 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0.1em 0.45em; margin: 0 
 .card span { font-size: 0.78em; opacity: 0.75; text-transform: uppercase; letter-spacing: 0.07em; }
 .card:hover { transform: translateY(-3px); border-color: rgba(220, 240, 255, 0.7); }
 .card.on { border-color: var(--gold); background: linear-gradient(#3a5aa6, #223a72); box-shadow: 0 0 0 3px rgba(255, 217, 94, 0.35), 0 0.5em 1.2em rgba(0, 0, 0, 0.35); }
+.card .wins { position: absolute; top: 0.35em; left: 0.5em; color: var(--gold); font-weight: 900; font-size: 0.85em; }
+.dinfo .rec { margin-left: 0.8em; font-size: 0.85em; opacity: 0.8; }
 .card.taken::after { content: "on your team"; position: absolute; top: 0.4em; right: 0.4em; font-size: 0.62em; background: rgba(10, 20, 44, 0.85); padding: 0.2em 0.5em; border-radius: 0.5em; color: var(--gold); }
 .detail { background: rgba(10, 20, 44, 0.5); border: 2px solid var(--line); border-radius: 1em; padding: 1em 1.2em; display: flex; flex-direction: column; gap: 0.8em; min-height: 0; overflow: auto; }
 .detail.hover { border-style: dashed; }

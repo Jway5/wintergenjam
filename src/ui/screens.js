@@ -124,6 +124,8 @@ export class Screens {
       const c = el('button', 'card');
       const pc = portrait(id, s.team, 110, { zoom: 1.98, base: 0.95 });
       c.append(pc, el('b', '', h.name), el('span', '', h.role));
+      const rec = s.record[id];
+      if (rec && rec[0]) c.append(el('div', 'wins', '★ ' + rec[0]));
       c.addEventListener('click', () => { sfx.pick(); app.pickHero(id); });
       c.addEventListener('mouseenter', () => this.showHero(id, true));
       c.addEventListener('mouseleave', () => this.showHero(app.settings.hero, false));
@@ -169,7 +171,7 @@ export class Screens {
     this.detail.innerHTML = '';
     this.big = portrait(id, s.team, 250, { zoom: 2.1, base: 0.93 });
     const top = el('div', 'dtop');
-    const info = el('div', 'dinfo', `<h3>${esc(h.name)} <span>${esc(h.title)}</span></h3><div class="role">${esc(h.role)}</div><p>${esc(h.blurb)}</p>`);
+    const info = el('div', 'dinfo', `<h3>${esc(h.name)} <span>${esc(h.title)}</span></h3><div class="role">${esc(h.role)}</div>${s.record[id] ? `<span class="rec">${s.record[id][0]} won · ${s.record[id][1]} lost</span>` : ''}<p>${esc(h.blurb)}</p>`);
     const stats = el('div', 'stats');
     const bar = (label, v, max, txt) => `<div class="st"><span>${label}</span><i><b style="width:${Math.round(v / max * 100)}%"></b></i><em>${txt}</em></div>`;
     stats.innerHTML = bar('Warmth', h.hp, 160, h.hp) + bar('Speed', h.speed - 4, 1.8, h.speed.toFixed(1)) + bar('Reach', h.range, 11, h.range);
@@ -241,7 +243,8 @@ export class Screens {
       <div><h4>Controls</h4><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <b>mouse</b> aim</p>
         <p><kbd>LMB</kbd> snowball: tap for a quick one, <b>hold to pack</b> a bigger one</p>
         <p><kbd>RMB</kbd> or <kbd>E</kbd> your special snowball</p><p><kbd>SPACE</kbd> or <kbd>Shift</kbd> your extra ability</p>
-        <p><kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu · <kbd>M</kbd> music · <kbd>F3</kbd> hitboxes</p></div>
+        <p><kbd>1</kbd>–<kbd>4</kbd> emotes · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu · <kbd>M</kbd> music · <kbd>F3</kbd> hitboxes</p>
+        <p>A <b>gamepad</b> works too: sticks to move and aim, triggers to throw, <kbd>RB</kbd> for the extra ability.</p></div>
       <div><h4>Good to know</h4><p>Every snowball pushes the big ball away from you. Stand <b>behind</b> it to roll it forward.</p>
         <p>Knocked out? You are a snowman for 8 seconds, then back at your fort.</p>
         <p><b>Hot cocoa</b> at the marked spots warms you up. <b>Presents</b> drop on the centre line and hold a strong, short power-up.</p>

@@ -1,4 +1,10 @@
-// Keyboard and mouse state for the local player.
+// Keyboard, mouse and gamepad state for the local player.
+
+import { ZS } from './render/view.js';
+
+const CHEST = 0.8; // people point at bodies, not at feet: the cursor aims at this height
+// abilities that land on the ground use the spot under the cursor instead
+const GROUND = new Set(['bomb', 'wall', 'hop', 'blink', 'campfire', 'cannon']);
 
 export class Input {
   constructor(canvas) {
@@ -8,6 +14,8 @@ export class Input {
     this.btn = [false, false, false];
     this.latch = { special: false, extra: false, basic: false };
     this.enabled = false;
+    this.me = null;    // the local player, set by the running match
+    this.pad = null;   // last gamepad reading, see pollPad
     this.onKey = null; // (code) => void, for UI shortcuts
 
     window.addEventListener('keydown', (e) => {
@@ -37,6 +45,7 @@ export class Input {
   }
 
   move(e) {
+    if (this.pad) this.pad.aiming = false; // the mouse takes over again
     const r = this.cv.getBoundingClientRect();
     const k = this.cv.width / r.width;
     this.mouse.sx = (e.clientX - r.left) * k; this.mouse.sy = (e.clientY - r.top) * k;
@@ -45,9 +54,42 @@ export class Input {
 
   // Update the world position under the cursor (the camera moves even when the mouse does not).
   aim(cam) {
-    this.mouse.wx = cam.worldX(this.mouse.sx - cam.sx);
-    this.mouse.wy = cam.worldY(this.mouse.sy - cam.sy);
-    return this.mouse;
+    const m = this.mouse;
+    this.pollPad(cam);
+    m.wx = cam.worldX(m.sx - cam.sx);
+    m.gy = cam.worldY(m.sy - cam.sy);
+    m.wy = cam.worldY(m.sy - cam.sy + CHEST * cam.scale * ZS);
+    return m;
+  }
+
+  // Left stick moves, right stick aims, triggers and shoulder buttons are the abilities.
+  pollPad(cam) {
+    const gp = navigator.getGamepads ? [...navigator.getGamepads()].find((g) => g && g.connected && g.axes.length >= 4) : null;
+    if (!gp) { this.pad = null; return; }
+    const p = this.pad || (this.pad = { aiming: false, last: {} });
+    const dead = (x, y) => { const l = Math.hypot(x, y); return l < 0.22 ? [0, 0] : [x, y]; };
+    const b = (i) => !!gp.buttons[i] && gp.buttons[i].value > 0.35;
+    [p.mx, p.my] = dead(gp.axes[0], gp.axes[1]);
+    const [rx, ry] = dead(gp.axes[2], gp.axes[3]);
+    p.basic = b(7); p.special = b(6) || b(4); p.extra = b(5) || b(0);
+    if (rx || ry) { p.aiming = true; p.rx = rx; p.ry = ry; }
+    else if ((p.mx || p.my) && p.aiming) { p.rx = p.mx * 0.6; p.ry = p.my * 0.6; }
+    if (p.aiming && this.me) {
+      const reach = 9 * cam.scale;
+      this.mouse.sx = cam.X(this.me._rx ?? this.me.x) + p.rx * reach;
+      this.mouse.sy = cam.Y(this.me._ry ?? this.me.y, CHEST) + p.ry * reach * 0.75;
+      this.mouse.inside = true;
+    }
+    const start = b(9);
+    if (start && !p.last.start && this.onKey) this.onKey('Escape');
+    p.last.start = start;
+  }
+
+  wantsGround(special, extra) {
+    const p = this.me;
+    if (!p) return false;
+    if (p.cast) return GROUND.has(p.cast.id);
+    return (extra && p.cd.extra === 0 && GROUND.has(p.hero.extra.id)) || (special && p.cd.special === 0 && GROUND.has(p.hero.special.id));
   }
 
   // One input record for the simulation. Short presses are latched so none is lost between ticks.
@@ -64,6 +106,9 @@ export class Input {
       special: this.btn[2] || k.has('KeyE') || k.has('KeyQ') || this.latch.special,
       extra: k.has('Space') || k.has('ShiftLeft') || k.has('ShiftRight') || this.btn[1] || this.latch.extra,
     };
+    const pad = this.pad;
+    if (pad) { if (pad.mx || pad.my) { out.mx = pad.mx; out.my = pad.my; } out.basic ||= pad.basic; out.special ||= pad.special; out.extra ||= pad.extra; }
+    if (this.wantsGround(out.special, out.extra)) out.ay = this.mouse.gy;
     if (!this.enabled) { out.mx = out.my = 0; out.basic = out.special = out.extra = false; }
     this.latch.basic = this.latch.special = this.latch.extra = false;
     return out;

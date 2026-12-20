@@ -58,13 +58,14 @@ export async function launch({ width = 1600, height = 900 } = {}) {
   let version;
   for (let i = 0; i < 100 && !version; i++) { await sleep(100); version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json()).catch(() => null); }
   if (!version) { chrome.kill(); throw new Error('Chrome did not start'); }
+  const pages = [];
   const open = async () => {
     const t = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then((r) => r.json());
     const ws = new WebSocket(t.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
     let n = 0; const wait = new Map();
     const send = (method, params = {}) => new Promise((res, rej) => { const id = ++n; wait.set(id, [res, rej]); ws.send(JSON.stringify({ id, method, params })); });
-    const page = new Page(ws, send, t.id);
+    const page = new Page(ws, send, t.id); pages.push(page);
     ws.onmessage = (m) => {
       const d = JSON.parse(m.data);
       if (d.id) { const w = wait.get(d.id); wait.delete(d.id); if (w) (d.error ? w[1](new Error(d.error.message)) : w[0](d.result)); }
@@ -76,7 +77,7 @@ export async function launch({ width = 1600, height = 900 } = {}) {
     return page;
   };
   const close = async () => { chrome.kill(); await sleep(400); try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* still locked, harmless */ } };
-  return { open, close };
+  return { open, close, pages };
 }
 
 if (process.argv[2]) {
@@ -86,8 +87,10 @@ if (process.argv[2]) {
     const page = await b.open();
     const mod = await import(pathToFileURL(path.resolve(process.argv[2])));
     await mod.default({ page, open: b.open, sleep });
-    if (page.errors.length) { console.log('PAGE ERRORS:\n' + [...new Set(page.errors)].slice(0, 10).join('\n')); code = 1; } else console.log('no page errors');
+    code = process.exitCode || 0;
   } catch (e) { console.log('FAILED', e.message); code = 1; }
+  const errors = [...new Set(b.pages.flatMap((p) => p.errors))];
+  if (errors.length) { console.log('PAGE ERRORS:\n' + errors.slice(0, 10).join('\n')); code = 1; } else console.log('no page errors');
   await b.close();
   process.exit(code);
 }

@@ -4,11 +4,15 @@
 
 import { HEROES, GIFT_IDS } from '../sim/heroes.js';
 import { MAP } from '../sim/map.js';
-import { clamp } from '../sim/geom.js';
+import { clamp, len } from '../sim/geom.js';
+import { World, DT } from '../sim/world.js';
 import { Match, botRoster, presentEvent, pickSky } from '../game.js';
 import { Bot } from '../ai/bot.js';
 
-const PROTO = 3;
+const PROTO = 4;
+// ?lag=80 delays every message by 80 ms in each direction, to test how the game feels far away
+const LAG = +(new URLSearchParams(location.search).get('lag') || 0);
+const late = (fn) => (LAG ? (m) => setTimeout(() => fn(m), LAG) : fn);
 const PREFIX = 'packroll-v' + PROTO + '-';
 const SNAP_EVERY = 3;
 const PHASES = ['countdown', 'play', 'goal', 'over'];
@@ -108,7 +112,7 @@ export class Net {
   }
 
   onConn(conn) {
-    conn.on('data', (m) => { try { this.hostMsg(conn, m); } catch (e) { console.warn('bad message', e); } });
+    conn.on('data', late((m) => { try { this.hostMsg(conn, m); } catch (e) { console.warn('bad message', e); } }));
     conn.on('close', () => this.dropConn(conn));
     conn.on('error', () => this.dropConn(conn));
   }
@@ -132,8 +136,10 @@ export class Net {
       if (HEROES[m.hero]) pl.hero = m.hero;
       if ((m.team === 0 || m.team === 1) && m.team !== pl.team && this.players.filter((p) => p.team === m.team).length < s.teamSize) pl.team = m.team;
       if (!this.match) this.pushLobby();
-    } else if (m.t === 'in' && this.match && Array.isArray(m.i)) {
+    } else if (m.t === 'em' && this.match) this.match.world.emote(pl.id, m.k);
+    else if (m.t === 'in' && this.match && Array.isArray(m.i)) {
       const i = m.i, b = i[4] | 0;
+      pl.ack = i[5] | 0;
       this.match.setRemoteInput(pl.id, { mx: clamp(+i[0] || 0, -1, 1), my: clamp(+i[1] || 0, -1, 1), ax: +i[2] || 0, ay: +i[3] || 0, basic: !!(b & 1), special: !!(b & 2), extra: !!(b & 4) });
     }
   }
@@ -205,17 +211,20 @@ export class Net {
 
   snapshot(w, withStats) {
     const b = w.ball;
+    const acks = new Map(this.players.map((p) => [p.id, p.ack]));
     const m = {
       t: 'snap', k: w.tick,
       g: [w.score[0], w.score[1], w.timeLeft, PHASES.indexOf(w.phase), w.phaseT, w.overtime ? 1 : 0, w.winner, w.lastGoalTeam ?? -1],
       b: [r2(b.x), r2(b.y), r2(b.vx), r2(b.vy), r2(b.r), b.frozenT, b.lockT, b.active ? 1 : 0, b.lastTeam],
       p: w.players.map((p) => [
         p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.face), r2(p.vx), r2(p.vy), Math.round(p.hp * 10) / 10,
-        (p.alive ? 1 : 0) | (p.charging ? 2 : 0) | (p.frozen ? 4 : 0) | (p.dash ? 8 : 0) | (p.reflectT > 0 ? 16 : 0) | (p.invulnT > 0 ? 32 : 0) | (p.hasteT > 0 ? 64 : 0) | (p.slowT > 0 ? 128 : 0) | (p.stealthT > 0 ? 256 : 0) | (p.shieldT > 0 ? 512 : 0) | (p.rootT > 0 ? 1024 : 0),
+        (p.alive ? 1 : 0) | (p.charging ? 2 : 0) | (p.frozen ? 4 : 0) | (p.dash ? 8 : 0) | (p.reflectT > 0 ? 16 : 0) | (p.invulnT > 0 ? 32 : 0) | (p.hasteT > 0 ? 64 : 0) | (p.slowT > 0 ? 128 : 0) | (p.stealthT > 0 ? 256 : 0) | (p.shieldT > 0 ? 512 : 0) | (p.rootT > 0 ? 1024 : 0) | (p.pull ? 2048 : 0),
         p.respawnT, p.charge, p.cast ? [ABS.indexOf(p.cast.ab), p.cast.t, p.cast.T] : 0,
         p.cd.basic, p.cd.special, p.cd.extra, Math.min(99, w.tick - p.lastThrow), Math.min(99, w.tick - p.hitTick), p.stunT,
         p.leap ? [r2(p.leap.x1), r2(p.leap.y1)] : 0,
         p.gift ? [GIFT_IDS.indexOf(p.gift), p.giftT] : 0,
+        // what a guest needs to predict their own hero: last input seen, knockback, speed factors
+        p.bot ? 0 : [acks.get(p.id) || 0, r2(p.kx), r2(p.ky), r2(p.slowMult), r2(p.hasteMult)],
       ]),
       q: w.projectiles.map((q) => [q.id, KINDS.indexOf(q.kind), q.owner, q.team, r2(q.x), r2(q.y), r2(q.z), r2(q.vx), r2(q.vy), r2(q.r), r2(q.c), r2(q.dist), q.lob ? [r2(q.lob.x1), r2(q.lob.y1), q.lob.t, q.lob.T] : 0]),
       z: w.zones.map((z) => [z.id, ZONES.indexOf(z.kind), r2(z.x), r2(z.y), r2(z.ang || 0), z.hw || 0, z.hh || 0, z.r || 0, z.team, z.life, z.maxLife, z.hp || 0, z.next || 0]),
@@ -243,7 +252,7 @@ export class Net {
       const conn = peer.connect(PREFIX + code.toUpperCase(), { reliable: true, serialization: 'json' });
       this.conn = conn;
       conn.on('open', () => conn.send({ t: 'hello', v: PROTO, name: s.name, hero: s.hero }));
-      conn.on('data', (m) => { got = true; clearTimeout(timer); try { this.clientMsg(m); } catch (e) { console.warn('bad message', e); } });
+      conn.on('data', late((m) => { if (this.closed) return; got = true; clearTimeout(timer); try { this.clientMsg(m); } catch (e) { console.warn('bad message', e); } }));
       conn.on('close', () => { clearTimeout(timer); if (!this.closed) app.netError('The connection to the host was lost.'); });
     });
     peer.on('error', (err) => { clearTimeout(timer); if (!this.closed) app.netError(friendly(err)); });
@@ -308,7 +317,11 @@ class NetClient {
       w.players.push(p); w.byId.set(p.id, p);
     }
     this.projs = new Map();
-    this.snapAt = performance.now(); this.snapDt = SNAP_EVERY / 60; this.sendT = 0; this.ended = false;
+    this.snapAt = performance.now(); this.snapDt = SNAP_EVERY / 60; this.ended = false;
+    // prediction of the local hero: a private copy that walks ahead of the host
+    this.walker = Object.create(World.prototype, { zones: { get: () => w.zones }, ball: { get: () => w.ball } });
+    this.acc = 0; this.n = 0; this.hist = []; this.btn = 0; this.ghost = null; this.off = { x: 0, y: 0 };
+    this.input.me = w.byId.get(this.meId);
     this.R.reset(start.sky);
     this.hud.begin(w, this.meId);
   }
@@ -339,8 +352,10 @@ class NetClient {
       p.respawnT = a[9]; p.charge = a[10];
       const c = a[11];
       p.cast = c ? { ab: ABS[c[0]], id: c[0] === 0 ? 'snow' : p.hero[ABS[c[0]]].id, t: c[1], T: c[2] } : null;
+      if (p.cast) p.cast.move = (c[0] === 0 ? null : p.hero[ABS[c[0]]].moveMult) ?? 0.6;
       p.cd.basic = a[12]; p.cd.special = a[13]; p.cd.extra = a[14];
       p.lastThrow = m.k - a[15]; p.hitTick = m.k - a[16]; p.stunT = a[17];
+      if (a[20] && p.id === this.meId) this.reconcile(p, a[20], !!(f & 2048));
       p.gift = a[19] ? GIFT_IDS[a[19][0]] : null; p.giftT = a[19] ? a[19][1] : 0;
       p.leap = a[18] ? { x1: a[18][0], y1: a[18][1] } : null;
     }
@@ -362,17 +377,51 @@ class NetClient {
     if (m.e) for (const e of m.e) presentEvent(e, w, this.R, this.hud, this.meId, false);
   }
 
+  emote(k) { const c = this.net.conn; if (c && c.open) c.send({ t: 'em', k }); }
+
+  // The host's word on where we are, plus every input it has not seen yet.
+  reconcile(p, s, pulled) {
+    while (this.hist.length && this.hist[0].n <= s[0]) this.hist.shift();
+    p.slowMult = s[3]; p.hasteMult = s[4];
+    const free = p.alive && !p.dash && !p.leap && !p.frozen && p.stunT <= 0 && !pulled && this.world.phase !== 'countdown' && this.world.phase !== 'over';
+    const old = p._pred ? { x: p._pred.x, y: p._pred.y } : p._rx !== undefined ? { x: p._rx, y: p._ry } : null;
+    if (!free) { this.ghost = null; p._pred = null; this.off.x = this.off.y = 0; return; }
+    const g = this.ghost = { ...p, kx: s[1], ky: s[2], _pred: null };
+    for (const h of this.hist) this.walker.walk(g, h.mx, h.my, false);
+    this.off.x = old ? old.x - g.x : 0; this.off.y = old ? old.y - g.y : 0;
+    if (len(this.off.x, this.off.y) > 3) this.off.x = this.off.y = 0; // too far off: jump
+    p._pred = { x: g.x + this.off.x, y: g.y + this.off.y };
+  }
+
+  tick() {
+    const i = this.input.sample(), me = this.world.byId.get(this.meId);
+    this.n++;
+    this.btn |= (i.basic ? 1 : 0) | (i.special ? 2 : 0) | (i.extra ? 4 : 0);
+    this.hist.push({ n: this.n, mx: i.mx, my: i.my });
+    if (this.hist.length > 90) this.hist.shift();
+    if (this.ghost) {
+      const g = this.ghost;
+      g.charging = me.charging; g.cast = me.cast;
+      this.walker.walk(g, i.mx, i.my, false);
+      const k = Math.exp(-10 * DT);
+      this.off.x *= k; this.off.y *= k;
+      me._pred = { x: g.x + this.off.x, y: g.y + this.off.y };
+      me.vx = g.vx; me.vy = g.vy;
+    }
+    if (me.alive && me.stunT <= 0) me.face = Math.atan2(i.ay - (me._pred ? me._pred.y : me.y), i.ax - (me._pred ? me._pred.x : me.x));
+    if (this.n % 2 === 0) {
+      const conn = this.net.conn;
+      if (conn && conn.open) conn.send({ t: 'in', i: [r2(i.mx), r2(i.my), r2(i.ax), r2(i.ay), this.btn, this.n] });
+      this.btn = 0;
+    }
+  }
+
   frame(dt) {
     const now = performance.now();
     const alpha = Math.min(1.2, (now - this.snapAt) / 1000 / this.snapDt);
     const mouse = this.input.aim(this.R.cam);
-    this.sendT += dt;
-    if (this.sendT >= 1 / 30 && !this.ended) {
-      this.sendT = 0;
-      const i = this.input.sample();
-      const conn = this.net.conn;
-      if (conn && conn.open) conn.send({ t: 'in', i: [i.mx, i.my, r2(i.ax), r2(i.ay), (i.basic ? 1 : 0) | (i.special ? 2 : 0) | (i.extra ? 4 : 0)] });
-    }
+    this.acc = Math.min(0.1, this.acc + dt);
+    while (this.acc >= DT) { this.acc -= DT; if (!this.ended) this.tick(); }
     this.R.draw(this.world, this.meId, alpha, dt, mouse);
     this.hud.update(this.world, this.meId, dt);
   }

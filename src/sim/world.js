@@ -113,6 +113,14 @@ export class World {
     i.basic = !!inp.basic; i.special = !!inp.special; i.extra = !!inp.extra;
   }
 
+  // A speech bubble above a hero. Purely social.
+  emote(id, k) {
+    const p = this.byId.get(id);
+    if (!p || !(k >= 0 && k < 4) || this.tick - (p.emoteTick ?? -999) < 90) return;
+    p.emoteTick = this.tick;
+    this.ev({ e: 'emote', id, k: k | 0 });
+  }
+
   // ------------------------------------------------------------------ main step
 
   step() {
@@ -215,35 +223,7 @@ export class World {
     else if (stunned) { p.cast = null; p.charging = false; p.charge = 0; }
     else this.updateCasting(p, inp, aimAng);
 
-    // ---- movement
-    if (!p.dash && !p.pull && !p.leap) {
-      let sp = p.hero.speed;
-      if (p.slowT > 0) sp *= p.slowMult;
-      if (p.hasteT > 0) sp *= p.hasteMult;
-      const skates = p.gift === 'skates';
-      if (skates) sp *= GIFTS.skates.speed;
-      if (p.charging) sp *= BASIC.moveMult;
-      if (p.cast) sp *= p.cast.move;
-      let mx = inp.mx, my = inp.my;
-      const ml = len(mx, my);
-      if (ml > 1) { mx /= ml; my /= ml; }
-      if (stunned || p.rootT > 0) { mx = 0; my = 0; }
-      const ice = onIce(p.x, p.y) && !skates;
-      let acc = (ice ? 15 : 70) * DT;
-      if (stunned) acc = (ice ? 2.5 : 70) * DT;
-      const tx = mx * sp, ty = my * sp;
-      const dvx = tx - p.vx, dvy = ty - p.vy;
-      const dl = len(dvx, dvy);
-      if (dl <= acc) { p.vx = tx; p.vy = ty; }
-      else { p.vx += dvx / dl * acc; p.vy += dvy / dl * acc; }
-      const kd = Math.exp(-(ice ? 1.6 : 5) * DT);
-      p.kx *= kd; p.ky *= kd;
-      if (Math.abs(p.kx) < 0.02) p.kx = 0;
-      if (Math.abs(p.ky) < 0.02) p.ky = 0;
-      p.x += (p.vx + p.kx) * DT;
-      p.y += (p.vy + p.ky) * DT;
-      this.collidePlayer(p);
-    }
+    if (!p.dash && !p.pull && !p.leap) this.walk(p, inp.mx, inp.my, stunned);
 
     // face the aim point
     if (!stunned) {
@@ -251,6 +231,36 @@ export class World {
       const turn = 16 * DT;
       p.face += clamp(d, -turn, turn);
     }
+  }
+
+  // One tick of walking, sliding and being knocked about. Network guests run the same code
+  // to predict their own hero.
+  walk(p, mx, my, stunned) {
+    let sp = p.hero.speed;
+    if (p.slowT > 0) sp *= p.slowMult;
+    if (p.hasteT > 0) sp *= p.hasteMult;
+    const skates = p.gift === 'skates';
+    if (skates) sp *= GIFTS.skates.speed;
+    if (p.charging) sp *= BASIC.moveMult;
+    if (p.cast) sp *= p.cast.move;
+    const ml = len(mx, my);
+    if (ml > 1) { mx /= ml; my /= ml; }
+    if (stunned || p.rootT > 0) { mx = 0; my = 0; }
+    const ice = onIce(p.x, p.y) && !skates;
+    let acc = (ice ? 15 : 70) * DT;
+    if (stunned) acc = (ice ? 2.5 : 70) * DT;
+    const tx = mx * sp, ty = my * sp;
+    const dvx = tx - p.vx, dvy = ty - p.vy;
+    const dl = len(dvx, dvy);
+    if (dl <= acc) { p.vx = tx; p.vy = ty; }
+    else { p.vx += dvx / dl * acc; p.vy += dvy / dl * acc; }
+    const kd = Math.exp(-(ice ? 1.6 : 5) * DT);
+    p.kx *= kd; p.ky *= kd;
+    if (Math.abs(p.kx) < 0.02) p.kx = 0;
+    if (Math.abs(p.ky) < 0.02) p.ky = 0;
+    p.x += (p.vx + p.kx) * DT;
+    p.y += (p.vy + p.ky) * DT;
+    this.collidePlayer(p);
   }
 
   collidePlayer(p) {

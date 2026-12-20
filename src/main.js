@@ -15,7 +15,7 @@ const input = new Input(canvas);
 const hud = new Hud(document.getElementById('hud'));
 hud.hide();
 
-const DEFAULTS = { name: 'Player', teamSize: 5, level: 1, goals: 3, hero: 'pip', team: 0, sky: 'any', tips: {}, volume: 0.7, music: 0.5 };
+const DEFAULTS = { name: 'Player', teamSize: 5, level: 1, goals: 3, hero: 'pip', team: 0, sky: 'any', tips: {}, record: {}, volume: 0.7, music: 0.5 };
 function load() {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('packroll') || '{}') }; } catch { return { ...DEFAULTS }; }
 }
@@ -119,6 +119,12 @@ const app = {
     input.enabled = false; canvas.classList.add('menu');
     hud.hide();
     const meId = this.match ? this.match.meId : 0;
+    const mine = w.byId.get(meId);
+    if (mine) {
+      const rec = this.settings.record[mine.hero.id] || (this.settings.record[mine.hero.id] = [0, 0]);
+      rec[mine.team === w.winner ? 0 : 1]++;
+      this.save();
+    }
     if (this.mode === 'solo') {
       screens.results(w, meId, { again: () => this.startSolo(), change: () => { this.toMenu(); this.openSelect('solo'); }, menu: () => this.toMenu() });
     } else if (this.mode === 'host') {
@@ -173,18 +179,21 @@ window.addEventListener('keydown', unlock);
 input.onKey = (code) => {
   if (code === 'Escape') app.togglePause();
   else if (code === 'Tab') hud.toggleBoard(true);
+  else if (/^Digit[1-4]$/.test(code) && app.state === 'play' && input.enabled && app.match.emote) app.match.emote(+code[5] - 1);
   else if (code === 'KeyM') toggleMusic();
   else if (code === 'F3') R.debug = !R.debug;
 };
 window.addEventListener('keydown', (e) => { if (e.code === 'Tab' || e.code === 'F3') e.preventDefault(); });
 window.addEventListener('keyup', (e) => { if (e.code === 'Tab') hud.toggleBoard(false); });
 
+window.addEventListener('blur', () => { if (app.state === 'play' && app.mode === 'solo' && !app.paused && !navigator.webdriver) app.togglePause(); });
+
 let last = performance.now(), time = 0;
 function loop(now) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now; time += dt;
   if (app.match) {
     if (app.paused) { const m = app.match; R.draw(m.world, m.meId, 1, 0, null); }
-    else app.match.frame(dt);
+    else { app.match.frame(dt); R.adapt(dt); }
   } else if (app.demo) {
     app.demo.frame(dt);
     if (app.demo.world.phase === 'over' && app.demo.ended) app.startDemo();

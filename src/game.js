@@ -28,6 +28,7 @@ export class Match {
       if (r.local) this.meId = p.id;
       r.id = p.id;
     }
+    if (input && !demo) input.me = this.world.byId.get(this.meId) || null;
     this.acc = 0;
     this.ended = false;
     this.endT = 0;
@@ -36,6 +37,8 @@ export class Match {
     renderer.reset(this.sky);
     if (hud) hud.begin(this.world, this.meId);
   }
+
+  emote(k) { this.world.emote(this.meId, k); }
 
   setRemoteInput(id, inp) { this.remoteInputs.set(id, inp); }
 
@@ -93,7 +96,9 @@ export function presentEvent(e, w, R, hud, meId, quiet) {
   const g = gain(e.x, e.y), p = pan(e.x);
   if (g <= 0 && e.e !== 'giftspawn' && e.e !== 'goal' && e.e !== 'over' && e.e !== 'kill' && e.e !== 'go' && e.e !== 'overtime') return;
   const me = w.byId.get(meId);
+  if (e.e === 'dmg' && e.src === meId && e.id !== meId) { R.hitMark = 1; R.hitBig = e.a >= 20; sfx.mark(e.a >= 20); }
   switch (e.e) {
+    case 'emote': sfx.ui(); break;
     case 'fire': {
       if (e.ab === 'basic') sfx.throw(p, g * (e.id === meId ? 1 : 0.6), 0);
       else if (e.a === 'slide' || e.a === 'hop') sfx.whoosh(p, g);

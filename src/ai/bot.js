@@ -78,7 +78,18 @@ export class Bot {
     this.inp = { mx: 0, my: 0, ax: this.aim.x, ay: this.aim.y, basic: false, special: false, extra: false };
   }
 
+  // bots are social too: a cheer after a goal or a knockout, a call for help when cold
+  social() {
+    const w = this.w, p = this.p;
+    const won = w.phase === 'goal' && w.phaseT === 150 && w.lastGoalTeam === p.team, lost = w.phase === 'goal' && w.phaseT === 150 && !won;
+    if (won && this.rng() < 0.45) w.emote(p.id, this.rng() < 0.6 ? 0 : 3);
+    else if (lost && this.rng() < 0.2) w.emote(p.id, 2);
+    else if (w.tick - p.lastKillTick === 12 && this.rng() < 0.22) w.emote(p.id, 3);
+    else if (this.retreat && w.tick % 240 === p.id * 7 % 240 && this.rng() < 0.15) w.emote(p.id, 1);
+  }
+
   update() {
+    this.social();
     const w = this.w, p = this.p, inp = this.inp;
     if (!p.alive || w.phase === 'over') { inp.mx = inp.my = 0; inp.basic = inp.special = inp.extra = false; w.setInput(p.id, inp); return; }
     if (--this.think <= 0) { this.think = this.d.react + ((this.rng() * 3) | 0); this.decide(); }

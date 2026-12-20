@@ -11,6 +11,17 @@
 <div id="hud" class="hidden"></div>
 <div id="screens"></div>
 <div id="boot">Loading the snow…</div>
-<script type="module" src="src/main.js"></script>
+<script>
+// Never leave anyone looking at an endless loading screen.
+(function () {
+  var boot = document.getElementById('boot');
+  function fail(why) { if (boot && boot.isConnected) boot.innerHTML = '<div style="max-width:32em;text-align:center;line-height:1.5">' + why + '</div>'; }
+  window.bootFail = function () {
+    fail(location.protocol === 'file:' ? 'Browsers do not run this game straight from a file.<br>Start <b>node tools/serve.mjs</b> in the game folder and open <b>http://localhost:8080</b>.' : 'The game could not be loaded. Please reload the page.');
+  };
+  window.addEventListener('error', function (e) { if (boot && boot.isConnected) fail('Something went wrong while starting: ' + String(e.message || 'loading error').replace(/</g, '&lt;') + '<br>Please reload the page.'); });
+})();
+</script>
+<script type="module" src="src/main.js" onerror="bootFail()"></script>
 </body>
 </html>

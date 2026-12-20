@@ -218,6 +218,7 @@ if (q.has('solo')) {
   app.mode = 'solo';
   app.beginMatch(new Match({ roster, seed: +(q.get('seed') || 7), renderer: R, hud, input, goalsToWin: s.goals, sky: pickSky(q.get('sky') || 'day'), onEnd: (w) => app.showResults(w) }));
   for (let i = 0; i < +(q.get('skip') || 0) * 60; i++) { app.match.update(1 / 60); if (i % 30 === 0) R.fx.clear(); }
+  if (q.has('skip')) { hud.annQ.length = 0; hud.feed.innerHTML = ''; }
 }
 if (q.has('debug')) R.debug = true;
 // multiplayer test hooks: ?mphost=CODE&autostart=2 and ?mpjoin=CODE

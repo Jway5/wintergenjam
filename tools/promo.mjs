@@ -11,14 +11,14 @@ export default async ({ page, sleep }) => {
   await page.goto('?sky=night'); await sleep(300);
   await page.eval(`{
     const s = document.querySelector('#screens'); s.style.background = 'linear-gradient(rgba(10,18,44,.55), rgba(10,18,44,0) 42%, rgba(10,18,44,0) 78%, rgba(10,18,44,.6))'; s.style.placeItems = 'start center';
-    const m = document.querySelector('.menu'); [...m.children].forEach((e) => { if (!e.matches('.logo,.tag')) e.remove(); }); m.style.paddingTop = '34px'; m.style.fontSize = '26px'; m.style.gap = '6px';
+    const m = document.querySelector('#screens .menu'); [...m.children].forEach((e) => { if (!e.matches('.logo,.tag')) e.remove(); }); m.style.paddingTop = '40px'; m.style.fontSize = '25px'; m.style.gap = '10px';
     document.querySelector('.tag').textContent = '5v5 snowball arena';
     const d = __app.demo, w = d.world; d.bots.length = 0; w.projectiles.length = 0; w.zones.length = 0; w.phase = 'play';
     const at = { x: 0, y: 1 }; const put = (p, x, y, fx) => { p.x = x; p.y = y; p.vx = p.vy = p.kx = p.ky = 0; p.hp = p.hero.hp; p.alive = true; p.invulnT = 0; p.slowT = p.stunT = p.rootT = 0; p.frozen = false; p.stuck = null; w.setInput(p.id, { mx: 0, my: 0, ax: x + fx, ay: y, basic: true }); };
     const a = w.players.filter((p) => p.team === 0), b = w.players.filter((p) => p.team === 1);
     const H = __heroes; ['bruno', 'pip', 'fenna', 'greta', 'sunny'].forEach((h, i) => { a[i].hero = H[h]; }); ['bertha', 'hoot', 'mika', 'hazel', 'knut'].forEach((h, i) => { b[i].hero = H[h]; });
-    put(a[0], -5.4, 3.4, 5); put(a[1], -7.6, 5.6, 5); put(a[2], -8.2, 0.6, 5); put(a[3], -4.2, 7.0, 5); put(a[4], -20, 0, 5);
-    put(b[0], 5.8, 5.2, -5); put(b[1], 8.0, 1.6, -5); put(b[2], 4.4, 7.4, -5); put(b[3], 7.8, 6.6, -5); put(b[4], 20, 0, -5);
+    put(a[0], -5.4, 3.4, 5); put(a[1], -7.6, 5.6, 5); put(a[2], -8.2, 0.6, 5); put(a[3], -4.2, 7.0, 5); put(a[4], 0, 2.6, 5); a[4].stuck = { t: 999, phi: -0.75, dx: 1, dy: 0 };
+    put(b[0], 5.8, 5.2, -5); put(b[1], 8.0, 1.6, -5); put(b[2], 4.4, 7.4, -5); put(b[3], 7.8, 6.6, -5); put(b[4], 0, 2.6, -5); b[4].stuck = { t: 999, phi: 0.85, dx: 1, dy: 0 }; w.updateStuck = () => {};
     const g = w.ball; g.x = 0; g.y = 2.6; g.vx = 0.6; g.vy = 0; g.r = 2.0; g.active = true; g.lockT = g.frozenT = 0; g.lastTeam = 0; w.gift.t = 999;
     const R = __app.renderer; const u = R.cam.update.bind(R.cam); R.cam.update = (dt, t) => { R.cam.x = 0; R.cam.y = 1.6; R.cam.scale = 66; u(dt, t); }; R.drawBars = () => {}; R.fx.texts.length = 0;
   }`);

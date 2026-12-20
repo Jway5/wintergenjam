@@ -39,7 +39,7 @@ export default async ({ page, sleep }) => {
   ok('emote shows', await page.until('__app.renderer.emotes.size > 0', 1000));
   // aiming at a body hits it: put a bot right of us and click on its chest
   await page.eval(`{ const m = __app.match, w = m.world, p = ${me}, t = w.players.find((q) => q.team !== p.team); m.bots.length = 0; w.zones.length = 0;
-    for (const q of w.players) if (q !== p && q !== t) { q.x = 25; q.y = 8; } p.x = -4; p.y = 8.5; t.x = 0.5; t.y = 8.5; p.invulnT = t.invulnT = 0; t.vx = t.vy = 0; t.hp = t.hero.hp; window.__foe = t; w.ball.x = 15; w.ball.y = -5; for (const q of w.players) w.setInput(q.id, { mx: 0, my: 0, ax: 0, ay: 0 }); }`);
+    for (const q of w.players) if (q !== p && q !== t) { q.x = 25; q.y = 8; } p.x = -4; p.y = 8.5; t.x = 0.5; t.y = 8.5; p.invulnT = t.invulnT = 0; t.vx = t.vy = 0; t.hp = t.hero.hp; for (const q of [p, t]) { q.alive = true; q.hp = q.hero.hp; q.dash = q.leap = q.pull = q.stuck = q.cast = null; q.shieldT = q.shieldHp = q.reflectT = q.armorT = q.stunT = q.stealthT = q.hasteT = q.kx = q.ky = 0; q.frozen = q.charging = false; q.cd.basic = 0; } w.phase = 'play'; w.projectiles.length = 0; w.gift.t = 9999; window.__foe = t; w.ball.vx = w.ball.vy = 0; w.ball.x = 15; w.ball.y = -5; for (const q of w.players) w.setInput(q.id, { mx: 0, my: 0, ax: 0, ay: 0 }); }`);
   await sleep(700);
   const at = await page.eval(`(() => { const c = __app.renderer.cam, k = c.w / innerWidth; return [c.X(__foe.x) / k, c.Y(__foe.y, 0.8) / k]; })()`);
   await page.move(at[0], at[1]); await sleep(500);

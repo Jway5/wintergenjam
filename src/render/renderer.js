@@ -113,6 +113,15 @@ export class Renderer {
     if (world.gift) items.push({ y: world.gift.y, t: 6, o: world.gift });
     for (const t of [0, 1]) this.cheer[t] = Math.max(0, this.cheer[t] - dt * 0.22);
     items.sort((a, b) => a.y - b.y);
+    // trees in front of somebody turn see-through
+    for (const it of items) {
+      const pr = it.o;
+      if (it.t !== 0 || pr.kind !== 'tree') continue;
+      const hides = (o, r) => Math.abs(o._rx - pr.x) < 1.35 * pr.s + r * 0.6 && o._ry < pr.y + 0.2 && o._ry > pr.y - 6.6 * pr.s;
+      let cover = ball.active && hides(ball, ball.r);
+      if (!cover) for (const p of world.players) if (p.alive && !p._hidden && hides(p, p.hero.r)) { cover = true; break; }
+      pr.fade = (pr.fade ?? 1) + ((cover ? 0.38 : 1) - (pr.fade ?? 1)) * Math.min(1, dt * 9);
+    }
     for (const it of items) {
       switch (it.t) {
         case 0: drawProp(ctx, cam, this.sprites, it.o, time, this.cheer); break;

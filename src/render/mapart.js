@@ -401,7 +401,9 @@ export function drawProp(ctx, cam, sprites, pr, time, cheer) {
       const w = u * 2.8 * s, h = u * 4.6 * s;
       if (x < -w || x > cam.w + w || y < -20 || y - h > cam.h) return;
       const sp = sprites.get('tree' + pr.v + ':' + s.toFixed(2), u, w, h, (c, W, H) => drawTree(c, W, H, u * s, pr.v));
+      if (pr.fade < 0.99) ctx.globalAlpha = pr.fade;
       ctx.drawImage(sp, x - w / 2, y - h + u * 0.25 * s);
+      ctx.globalAlpha = 1;
       break;
     }
     case 'rock': {

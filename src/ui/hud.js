@@ -182,6 +182,12 @@ export class Hud {
         this.feedLine(`<b class="t${e.team}">${TEAM[e.team].name}</b> <span>scored${s ? ' (' + esc(s.name) + ')' : ''}</span>`);
         break;
       }
+      case 'rolled': {
+        const v = w.byId.get(e.id);
+        this.feedLine(`${this.nameTag(v)} <span>was rolled up by the big snowball</span>`);
+        if (e.id === meId) this.announce('Rolled up!', 'Hold on tight…', 1.2, 'bad');
+        break;
+      }
       case 'gift': {
         const p = w.byId.get(e.id), def = GIFTS[e.kind];
         if (e.id === meId) this.announce(def.name + '!', def.desc, 1.8, 'good');

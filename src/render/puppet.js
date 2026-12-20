@@ -32,7 +32,7 @@ export function drawHero(ctx, cam, p, a, time) {
   // shadow and team ring on the ground
   const sh = 1 / (1 + a.z * 0.35);
   ctx.fillStyle = 'rgba(30,55,105,0.28)';
-  ellipse(ctx, sx, sy, U * 0.52 * sh, U * 0.52 * sh * YS); ctx.fill();
+  if (!a.noShadow) { ellipse(ctx, sx, sy, U * 0.52 * sh, U * 0.52 * sh * YS); ctx.fill(); }
   ctx.strokeStyle = team.main; ctx.lineWidth = Math.max(2, U * 0.07);
   ctx.globalAlpha = a.me ? 0.95 : 0.6;
   if (!a.noRing) { ellipse(ctx, sx, sy, U * 0.66, U * 0.66 * YS); ctx.stroke(); }

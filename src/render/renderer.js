@@ -105,7 +105,7 @@ export class Renderer {
     items.length = 0;
     const x0 = cam.worldX(-200), x1 = cam.worldX(cam.w + 200), y0 = cam.worldY(-80), y1 = cam.worldY(cam.h + 420);
     for (const pr of this.props) { if (pr.x < x0 || pr.x > x1 || pr.y < y0 || pr.y > y1) continue; items.push({ y: pr.sortY, t: 0, o: pr }); }
-    for (const p of world.players) items.push({ y: p._ry, t: 1, o: p });
+    for (const p of world.players) if (!p.stuck) items.push({ y: p._ry, t: 1, o: p });
     for (const q of world.projectiles) items.push({ y: q._ry, t: 2, o: q });
     if (ball.active) items.push({ y: ball._ry, t: 3, o: ball });
     for (const z of world.zones) items.push({ y: z.y, t: 4, o: z });
@@ -367,7 +367,7 @@ export class Renderer {
     const ctx = this.ctx, cam = this.cam;
     ctx.textAlign = 'center';
     for (const p of world.players) {
-      if (!p.alive || p._hidden) continue;
+      if (!p.alive || p._hidden || p.stuck) continue;
       const U = cam.scale * p.hero.r * 2;
       const x = cam.X(p._rx), y = (p._top ?? cam.Y(p._ry) - U * 1.9) - U * 0.16;
       const w = cam.scale * 1.25, h = Math.max(5, cam.scale * 0.15);
@@ -522,9 +522,27 @@ export class Renderer {
 
   // ------------------------------------------------------------------ the big ball
 
+  // heroes rolled up in the ball, sticking out and going round with it
+  drawStuck(p, x, y, r, time, me, front) {
+    const s = p.stuck, c = Math.cos(s.phi), n = Math.sin(s.phi);
+    if ((c * 0.55 + n * s.dy * 0.85 >= -0.05) !== front) return;
+    const ctx = this.ctx, u = this.cam.scale;
+    ctx.save();
+    ctx.translate(x + s.dx * n * r * 1.02, y + s.dy * n * r * 1.02 * YS - c * r * 0.95);
+    ctx.rotate(Math.atan2(s.dx * n, c * 0.8 - s.dy * n * 0.5));
+    const cam = { scale: u, X: (v) => v * u, Y: (v, z = 0) => v * u * YS - z * u * ZS };
+    drawHero(ctx, cam, p, {
+      x: 0, y: 0.45, z: 0, face: Math.PI / 2 + Math.sin(time * 20) * 0.5, speed: 6, walk: time * 26, me: false, noRing: true, noShadow: true,
+      flash: 0, hitAge: 99, throwAge: 99, frozen: false, slide: false, charging: false, charge: 0, windup: 0.6 + Math.sin(time * 24) * 0.4, castBall: false, both: true, alpha: 1,
+    }, time);
+    ctx.restore();
+    void me;
+  }
+
   drawBall(world, b, time) {
     const ctx = this.ctx, cam = this.cam, u = cam.scale;
     const x = cam.X(b._rx), gy = cam.Y(b._ry), r = b.r * u, y = gy - r * 0.86;
+    for (const p of world.players) if (p.stuck && p.alive) this.drawStuck(p, x, y, r, time, null, false);
     ctx.fillStyle = 'rgba(30,55,105,0.3)'; ellipse(ctx, x + r * 0.12, gy + r * 0.04, r * 1.05, r * 1.05 * YS * 0.8); ctx.fill();
     if (b.lastTeam >= 0) {
       ctx.strokeStyle = rgba(TEAM[b.lastTeam].main, 0.8); ctx.lineWidth = Math.max(2, u * 0.09);
@@ -556,6 +574,7 @@ export class Renderer {
       ctx.fillStyle = '#eaf8ff';
       for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.3; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85); ctx.lineTo(x + Math.cos(a + 0.12) * r * 1.22, y + Math.sin(a + 0.12) * r * 1.22); ctx.lineTo(x + Math.cos(a + 0.26) * r * 0.85, y + Math.sin(a + 0.26) * r * 0.85); ctx.closePath(); ctx.fill(); }
     }
+    for (const p of world.players) if (p.stuck && p.alive) this.drawStuck(p, x, y, r, time, null, true);
     if (b.lockT > 0 && world.phase === 'play') {
       const f = b.lockT / 120;
       ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = Math.max(3, u * 0.1);

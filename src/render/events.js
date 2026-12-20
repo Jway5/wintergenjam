@@ -68,6 +68,8 @@ export function applyEvent(R, world, e, meId) {
     case 'ballhit': fx.burst(e.x, e.y, 1.0, 5 + Math.round((e.p || 1) * 3), 4, 0.17); break;
     case 'ballbounce': fx.burst(e.x, e.y, 0.6, 10, 4, 0.2); if (near(e.x, e.y)) cam.addShake(Math.min(0.5, e.p * 0.05)); break;
     case 'crush': fx.burst(e.x, e.y, 0.8, 8, 5, 0.12, { kind: 'spark', color: '#fff2a8' }); fx.burst(e.x, e.y, 0.5, 12, 5, 0.2); if (e.id === meId) cam.addShake(0.9); break;
+    case 'rolled': fx.burst(e.x, e.y, 1.2, 26, 7, 0.24, { up: 4 }); fx.text(e.x, e.y, 3, 'Rolled up!', '#ffd95e', 1.2, 1.2); if (e.id === meId) cam.addShake(1.2); break;
+    case 'popout': fx.burst(e.x, e.y, 0.6, 18, 6, 0.22, { up: 5 }); fx.ring(e.x, e.y, 0.3, 1.6, 0.3); break;
     case 'ballfreeze': fx.burst(e.x, e.y, 1.2, 16, 5, 0.12, { kind: 'shard', color: '#bfeaff', life: 0.7 }); fx.ring(e.x, e.y, e.r, e.r + 1.5, 0.35, 'rgba(160,225,255,', 0.2); break;
     case 'ballthaw': fx.burst(e.x, e.y, 1.2, 14, 5, 0.12, { kind: 'shard', color: '#d6f2ff', life: 0.7 }); break;
     case 'ballspawn': fx.ring(e.x, e.y, 3.5, 1.3, 0.5, 'rgba(255,255,255,', 0.2); fx.burst(e.x, e.y, 0.5, 18, 4, 0.2); break;

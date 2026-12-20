@@ -2,7 +2,7 @@
 // NaN positions, players outside the arena and exceptions.
 import { World } from '../src/sim/world.js';
 import { HERO_IDS } from '../src/sim/heroes.js';
-import { HALF_W, HALF_H, GOAL_DEPTH, findPath } from '../src/sim/map.js';
+import { HALF_W, HALF_H, GOAL_DEPTH, findPath, isFree, insideArena, MAP } from '../src/sim/map.js';
 import { makeRng } from '../src/sim/geom.js';
 
 const rng = makeRng(42);
@@ -37,6 +37,20 @@ for (let round = 0; round < 6; round++) {
     if (w.phase === 'over') break;
   }
   console.log(`round ${round}: score ${w.score.join(':')} phase ${w.phase} tick ${w.tick}`, JSON.stringify(counts));
+}
+// Every free spot a blink or a hop could land on must be connected to the spawn points.
+{
+  const st = 0.25, r = 0.42, key = (i, j) => i * 10000 + j, seen = new Set(), todo = [];
+  const free = (i, j) => insideArena(i * st, j * st) && isFree(i * st, j * st, r);
+  const s = MAP.spawns[0][0], s0 = [Math.round(s.x / st), Math.round(s.y / st)];
+  seen.add(key(...s0)); todo.push(s0);
+  while (todo.length) { const [i, j] = todo.pop(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = key(i + a, j + b); if (!seen.has(k) && free(i + a, j + b)) { seen.add(k); todo.push([i + a, j + b]); } } }
+  let lost = 0, ex = null;
+  for (let i = -140; i <= 140; i++) for (let j = -70; j <= 70; j++) if (free(i, j) && !seen.has(key(i, j))) { lost++; ex = [i * st, j * st]; }
+  console.log(`reachable cells ${seen.size}, unreachable ${lost}`, ex || '');
+  if (lost) problems++;
+  for (const team of MAP.spawns) for (const p of team) if (!isFree(p.x, p.y, 0.65)) { console.log('spawn blocked', p); problems++; }
+  for (const p of [...MAP.pickups, ...MAP.gifts]) if (!isFree(p.x, p.y, 0.65)) { console.log('pickup blocked', p); problems++; }
 }
 const path = findPath(-26, -11, 26, 11);
 console.log('path waypoints', path ? path.length : null);

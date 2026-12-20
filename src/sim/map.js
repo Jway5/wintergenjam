@@ -28,11 +28,10 @@ function buildMap() {
   mirror4(circles, (sx, sy) => ({ x: sx * (HALF_W - 0.1), y: sy * (GOAL_HALF + 0.9), r: 1.0, kind: 'tower' }));
 
   // fort walls: each end of the arena is a funnel, so a ball rolled along the edge slides
-  // into the goal mouth instead of dying in a corner. The corners behind them are closed.
-  mirror4(boxes, (sx, sy) => ({
-    x: sx * (26.35 + 0.84 * 1.5), y: sy * (11.55 + 0.543 * 1.5), hw: 7.5, hh: 1.5,
-    ang: Math.atan2(sy * 11.9, -sx * 7.7), kind: 'fort',
-  }));
+  // into the goal mouth instead of dying in a corner. The collision box fills the whole
+  // corner behind the wall (nobody can blink in there); `vis` is the wall that is drawn.
+  const fort = (sx, sy, half) => ({ x: sx * (26.35 + 0.84 * half), y: sy * (11.55 + 0.543 * half), hw: 7.5, hh: half, ang: Math.atan2(sy * 11.9, -sx * 7.7) });
+  mirror4(boxes, (sx, sy) => ({ ...fort(sx, sy, 3.7), kind: 'fort', vis: fort(sx, sy, 1.5) }));
 
   // snow barricades in front of each fort (cover for defenders)
   mirror4(boxes, (sx, sy) => ({ x: sx * 21.5, y: sy * 8.2, hw: 0.55, hh: 2.1, ang: sx * sy * 0.35, kind: 'barricade' }));

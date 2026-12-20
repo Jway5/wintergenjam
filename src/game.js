@@ -119,6 +119,8 @@ export function presentEvent(e, w, R, hud, meId, quiet) {
     case 'ballbounce': sfx.bounce(p, g * Math.min(1, e.p / 5)); break;
     case 'crush': sfx.crush(p, g); break;
     case 'slam': sfx.slam(p, g); break;
+    case 'rolled': sfx.rolled(p, g); break;
+    case 'popout': sfx.pop(p, g); break;
     case 'boom': case 'land': sfx.boom(p, g * (e.e === 'land' ? 0.6 : 1)); break;
     case 'reflect': sfx.reflect(p, g); break;
     case 'howl': sfx.howl(p, g); break;

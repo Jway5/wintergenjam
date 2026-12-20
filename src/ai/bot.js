@@ -84,8 +84,8 @@ export class Bot {
     const won = w.phase === 'goal' && w.phaseT === 150 && w.lastGoalTeam === p.team, lost = w.phase === 'goal' && w.phaseT === 150 && !won;
     if (won && this.rng() < 0.45) w.emote(p.id, this.rng() < 0.6 ? 0 : 3);
     else if (lost && this.rng() < 0.2) w.emote(p.id, 2);
-    else if (w.tick - p.lastKillTick === 12 && this.rng() < 0.22) w.emote(p.id, 3);
-    else if (this.retreat && w.tick % 240 === p.id * 7 % 240 && this.rng() < 0.15) w.emote(p.id, 1);
+    else if (w.tick - p.lastKillTick === 12 && this.rng() < 0.06) w.emote(p.id, 3);
+    else if (this.retreat && w.tick % 240 === p.id * 7 % 240 && this.rng() < 0.08) w.emote(p.id, 1);
   }
 
   update() {
@@ -101,7 +101,7 @@ export class Bot {
   // ---------------------------------------------------------------- decisions
 
   // enemies this bot can see: a hidden hero is only noticed up close
-  enemies() { const p = this.p; return this.w.players.filter((t) => t.team !== p.team && t.alive && !t.leap && (t.stealthT <= 0 || dist2(p.x, p.y, t.x, t.y) < 5)); }
+  enemies() { const p = this.p; return this.w.players.filter((t) => t.team !== p.team && t.alive && !t.leap && !t.stuck && (t.stealthT <= 0 || dist2(p.x, p.y, t.x, t.y) < 5)); }
   allies() { return this.w.players.filter((t) => t.team === this.p.team && t.alive && t !== this.p); }
 
   decide() {

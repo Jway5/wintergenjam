@@ -28,10 +28,11 @@ export const RULES = {
 
 export const BALL = {
   r0: 1.3, rMax: 2.0, growPerUnit: 0.008, stuckTicks: 14 * S,
-  pushScale: 2.2, maxSpeed: 11,
+  pushScale: 2.4, maxSpeed: 11,
   frictionSnow: 0.5, frictionIce: 0.15,
   restitution: 0.55,
   crushSpeed: 3.2, crushBase: 6, crushPerSpeed: 3.2, crushCd: 48,
+  rollSpeed: 5, rollTicks: 80,   // faster than this, the ball rolls people up and carries them along
   lockTicks: 2 * S,
 };
 
@@ -84,7 +85,7 @@ export class World {
       stunT: 0, frozen: false, freezeImmuneT: 0, rootT: 0, slowT: 0, slowMult: 1, hasteT: 0, hasteMult: 1,
       invulnT: RULES.spawnProtect, reflectT: 0, armorT: 0, armorMult: 1,
       shieldT: 0, shieldHp: 0, shieldBy: 0, stealthT: 0, gift: null, giftT: 0,
-      dash: null, leap: null, pull: null, crushCd: 0,
+      dash: null, leap: null, pull: null, stuck: null, crushCd: 0,
       held: { basic: false, special: false, extra: false }, buf: { basic: 0, special: 0, extra: 0 },
       lastDamageTick: -9999, hitTick: -999, damagers: new Map(), lastHitBy: 0,
       streak: 0, lastKillTick: -9999,
@@ -169,7 +170,7 @@ export class World {
     p.invulnT = RULES.spawnProtect;
     p.stunT = 0; p.frozen = false; p.rootT = 0; p.slowT = 0; p.hasteT = 0; p.reflectT = 0; p.armorT = 0; p.shieldT = 0; p.shieldHp = 0; p.stealthT = 0;
     p.buf.basic = p.buf.special = p.buf.extra = 0; p.gift = null; p.giftT = 0;
-    p.cast = null; p.charging = false; p.charge = 0; p.dash = p.leap = p.pull = null;
+    p.cast = null; p.charging = false; p.charge = 0; p.dash = p.leap = p.pull = p.stuck = null;
     p.damagers.clear(); p.lastHitBy = 0;
     this.ev({ e: 'respawn', id: p.id, x: p.x, y: p.y });
   }
@@ -217,6 +218,7 @@ export class World {
     if (adx * adx + ady * ady < 1e-6) { adx = Math.cos(p.face); ady = Math.sin(p.face); }
     const aimAng = Math.atan2(ady, adx);
 
+    if (p.stuck) { p.cast = null; p.charging = false; p.charge = 0; return; } // moved along by updateBall
     if (p.leap) { this.updateLeap(p); return; }
     if (p.pull) { this.updatePull(p); }
     else if (p.dash) { this.updateDash(p); }
@@ -289,10 +291,10 @@ export class World {
     const ps = this.players;
     for (let i = 0; i < ps.length; i++) {
       const a = ps[i];
-      if (!a.alive || a.leap) continue;
+      if (!a.alive || a.leap || a.stuck) continue;
       for (let j = i + 1; j < ps.length; j++) {
         const b = ps[j];
-        if (!b.alive || b.leap) continue;
+        if (!b.alive || b.leap || b.stuck) continue;
         const h = circleCircle(a.x, a.y, a.hero.r * 0.8, b.x, b.y, b.hero.r * 0.8);
         if (!h) continue;
         const push = h.depth * 0.5;
@@ -620,12 +622,12 @@ export class World {
     if (_res.hit) { p.pull = null; }
   }
 
-  targetable(t) { return t.alive && !t.leap && t.invulnT <= 0; }
+  targetable(t) { return t.alive && !t.leap && !t.stuck && t.invulnT <= 0; }
 
   // ------------------------------------------------------------------ effects on players
 
   damage(t, amount, src, kind) {
-    if (!t.alive || t.invulnT > 0 || t.leap) return 0;
+    if (!t.alive || t.invulnT > 0 || t.leap || t.stuck) return 0;
     if (t.armorT > 0) amount *= t.armorMult;
     if (amount <= 0) return 0;
     this.reveal(t);
@@ -654,7 +656,7 @@ export class World {
   kill(t, src, kind) {
     t.alive = false; t.hp = 0;
     t.respawnT = RULES.respawnTicks;
-    t.cast = null; t.charging = false; t.dash = t.leap = t.pull = null;
+    t.cast = null; t.charging = false; t.dash = t.leap = t.pull = t.stuck = null;
     t.stunT = 0; t.frozen = false; t.reflectT = 0; t.z = 0;
     t.shieldT = 0; t.shieldHp = 0; t.stealthT = 0; t.gift = null; t.giftT = 0;
     t.stats.d++;
@@ -866,7 +868,7 @@ export class World {
 
       // players
       for (const t of this.players) {
-        if (!t.alive || t.leap || t.id === q.owner || q.hits.includes(t.id)) continue;
+        if (!t.alive || t.leap || t.stuck || t.id === q.owner || q.hits.includes(t.id)) continue;
         const ally = t.team === q.team;
         if (ally && !(q.kind === 'jingle' && t.hp < t.hero.hp - 1)) continue;
         if (dist2(q.x, q.y, t.x, t.y) > (q.r + t.hero.r) * (q.r + t.hero.r)) continue;
@@ -1022,7 +1024,39 @@ export class World {
     return 1 + 0.12 * (this.matchTicks - this.timeLeft) / (60 * S);
   }
 
+  // Caught in the big snowball: carried along and turned over until it slows down.
+  rollUp(p) {
+    const b = this.ball, sp = len(b.vx, b.vy) || 1;
+    p.stuck = { t: BALL.rollTicks, phi: 1.2, dx: b.vx / sp, dy: b.vy / sp };
+    p.dash = p.pull = null; p.cast = null; p.charging = false; p.stunT = 0; p.frozen = false;
+    p.vx = p.vy = p.kx = p.ky = 0;
+    this.reveal(p);
+    this.ev({ e: 'rolled', id: p.id, by: b.lastPusher, x: b.x, y: b.y });
+  }
+
+  updateStuck() {
+    const b = this.ball, sp = len(b.vx, b.vy);
+    for (const p of this.players) {
+      const s = p.stuck;
+      if (!s) continue;
+      if (sp > 0.5) { s.dx = b.vx / sp; s.dy = b.vy / sp; }
+      s.phi += sp * DT / b.r;
+      p.x = b.x; p.y = b.y;
+      if (--s.t > 0 && sp > 2 && b.active) continue;
+      // thrown out sideways, with a moment to find their feet
+      p.stuck = null; p.crushCd = 100; p.invulnT = Math.max(p.invulnT, 40);
+      const side = p.id % 2 ? 1 : -1, gap = b.r + p.hero.r + 0.15;
+      let nx = -s.dy * side, ny = s.dx * side;
+      if (!isFree(b.x + nx * gap, b.y + ny * gap, p.hero.r)) { nx = -nx; ny = -ny; }
+      const f = nearestFree(b.x + nx * gap, b.y + ny * gap, p.hero.r);
+      p.x = f.x; p.y = f.y;
+      p.kx = nx * 8; p.ky = ny * 8;
+      this.ev({ e: 'popout', id: p.id, x: p.x, y: p.y });
+    }
+  }
+
   updateBall() {
+    this.updateStuck();
     const b = this.ball;
     if (!b.active) return;
     if (b.lockT > 0) { b.lockT--; return; }
@@ -1067,7 +1101,7 @@ export class World {
 
     // players in the way
     for (const p of this.players) {
-      if (!p.alive || p.leap) continue;
+      if (!p.alive || p.leap || p.stuck) continue;
       const h = circleCircle(p.x, p.y, p.hero.r, b.x, b.y, b.r);
       if (!h) continue;
       const toward = b.vx * h.nx + b.vy * h.ny; // ball speed towards the player
@@ -1082,6 +1116,7 @@ export class World {
         this.knock(p, h.nx * 0.5 + (-b.vy / bl) * side * 0.7, h.ny * 0.5 + (b.vx / bl) * side * 0.7, 6 + toward * 0.5);
         this.damage(p, dmg, src && src.team !== p.team ? src : null, 'crush');
         b.vx *= 0.9; b.vy *= 0.9;
+        if (p.alive && toward > BALL.rollSpeed && p.shieldT <= 0) { this.rollUp(p); continue; }
       }
       p.x += h.nx * h.depth; p.y += h.ny * h.depth;
       resolveStatic(p.x, p.y, p.hero.r, _res);
@@ -1141,7 +1176,7 @@ export class World {
       return;
     }
     for (const p of this.players) {
-      if (!p.alive || p.leap || dist2(p.x, p.y, g.x, g.y) > (p.hero.r + 0.8) ** 2) continue;
+      if (!p.alive || p.leap || p.stuck || dist2(p.x, p.y, g.x, g.y) > (p.hero.r + 0.8) ** 2) continue;
       const def = GIFTS[g.kind];
       p.gift = g.kind; p.giftT = def.time;
       if (def.shield) { p.shieldHp = def.shield; p.shieldT = def.time; p.shieldBy = 0; p.slowT = 0; p.rootT = 0; }
@@ -1156,7 +1191,7 @@ export class World {
     for (const k of this.pickups) {
       if (k.t > 0) { if (--k.t === 0) this.ev({ e: 'pickupspawn', x: k.x, y: k.y }); continue; }
       for (const p of this.players) {
-        if (!p.alive || p.leap || p.hp >= p.hero.hp - 1) continue;
+        if (!p.alive || p.leap || p.stuck || p.hp >= p.hero.hp - 1) continue;
         if (dist2(p.x, p.y, k.x, k.y) > (p.hero.r + 0.75) ** 2) continue;
         const done = this.heal(p, RULES.pickupHeal, null);
         k.t = RULES.pickupRespawn;

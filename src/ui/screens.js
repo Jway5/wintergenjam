@@ -239,7 +239,7 @@ export class Screens {
     box.append(el('h2', '', 'How to play'));
     box.append(el('div', 'helpgrid', `
       <div><h4>The goal</h4><p>Roll the <b>big snowball</b> into the other team's fort. First to the goal count wins; when time runs out the team ahead wins, a tie goes to golden goal.</p>
-        <p>The big ball <b>grows</b> as it rolls, <b>crushes</b> anyone in front of it when it is fast, and blocks snowballs, so it is also cover.</p></div>
+        <p>The big ball <b>grows</b> as it rolls, <b>crushes</b> anyone in front of it, and at full speed it <b>rolls them up</b> and carries them along. It also blocks snowballs, so it is cover.</p></div>
       <div><h4>Controls</h4><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <b>mouse</b> aim</p>
         <p><kbd>LMB</kbd> snowball: tap for a quick one, <b>hold to pack</b> a bigger one</p>
         <p><kbd>RMB</kbd> or <kbd>E</kbd> your special snowball</p><p><kbd>SPACE</kbd> or <kbd>Shift</kbd> your extra ability</p>

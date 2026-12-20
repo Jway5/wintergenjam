@@ -249,7 +249,8 @@ export function buildProps() {
   for (const c of MAP.circles) props.push({ kind: c.kind, x: c.x, y: c.y, r: c.r, s: 1 + hash(c.x * 3 + c.y) * 0.25, v: (hash(c.x + c.y * 7) * 3) | 0 });
   for (const b of MAP.boxes) {
     if (b.kind === 'edge' || b.kind === 'goalback') continue;
-    props.push({ kind: b.kind, x: b.x, y: b.y, box: b, sortBias: b.kind === 'fort' ? (b.y < 0 ? -6 : 6) : 0 });
+    const v = b.vis || b;
+    props.push({ kind: b.kind, x: v.x, y: v.y, box: v, sortBias: b.kind === 'fort' ? (b.y < 0 ? -6 : 6) : 0 });
   }
   for (const d of MAP.decor) props.push({ kind: d.kind, x: d.x, y: d.y, team: d.team, decor: true });
   // goal frames: low walls around each goal pocket (the collision is the arena edge itself)
@@ -357,6 +358,13 @@ export function drawBox3D(ctx, cam, b, height, top, side, edge, alpha = 1) {
   return P;
 }
 
+// a round, shaded clump of packed snow
+function lump(ctx, x, y, rx, ry) {
+  const g = ctx.createRadialGradient(x - rx * 0.3, y - ry * 0.5, rx * 0.1, x, y, rx * 1.05);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#eaf3fc'); g.addColorStop(1, '#aec7e3');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fill(); ctx.stroke();
+}
+
 function drawFence(ctx, cam, pr, u) {
   const h = pr.low ? 0.5 : 0.85, xa = cam.X(pr.x0), xb = cam.X(pr.x1), y = cam.Y(pr.y);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -430,10 +438,13 @@ export function drawProp(ctx, cam, sprites, pr, time, cheer) {
       const b = pr.box;
       // only the inner strip is drawn as wall; the rest is the closed corner behind it
       drawBox3D(ctx, cam, { x: b.x, y: b.y, hw: b.hw, hh: b.hh, ang: b.ang }, 0.95, '#f4f9ff', '#cfdff0', '#7f9cc0');
-      // crenellation dots along the wall
+      ctx.save(); ctx.strokeStyle = 'rgba(120,155,200,0.4)'; ctx.lineWidth = Math.max(1, u * 0.03);
+      { const c0 = Math.cos(b.ang), s0 = Math.sin(b.ang); ctx.beginPath();
+        for (let k = -7; k <= 7; k += 1.4) { const ax = b.x + c0 * k + s0 * b.hh, ay = b.y + s0 * k - c0 * b.hh, bx = b.x + c0 * k - s0 * b.hh, by = b.y + s0 * k + c0 * b.hh; ctx.moveTo(cam.X(ax), cam.Y(ay, 0.95)); ctx.lineTo(cam.X(bx), cam.Y(by, 0.95)); }
+        ctx.moveTo(cam.X(b.x - c0 * b.hw), cam.Y(b.y - s0 * b.hw, 0.95)); ctx.lineTo(cam.X(b.x + c0 * b.hw), cam.Y(b.y + s0 * b.hw, 0.95)); ctx.stroke(); }
+      ctx.restore();
+      // crenellation along the wall
       const c = Math.cos(b.ang), s = Math.sin(b.ang);
-      const inner = (b.x * (b.x < 0 ? -1 : 1)) > 0 ? 1 : 1;
-      void inner;
       ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#8aa6c8'; ctx.lineWidth = Math.max(1, u * 0.03);
       for (let k = -3; k <= 3; k++) {
         const wx = b.x + c * k * 2.0, wy = b.y + s * k * 2.0;
@@ -442,7 +453,7 @@ export function drawProp(ctx, cam, sprites, pr, time, cheer) {
         const sgn = (nx * -b.x + ny * -b.y) > 0 ? 1 : -1;
         const px = wx + nx * sgn * (b.hh - 0.45), py = wy + ny * sgn * (b.hh - 0.45);
         const X = cam.X(px), Y = cam.Y(py, 0.95);
-        ctx.beginPath(); ctx.ellipse(X, Y - u * 0.16, u * 0.42, u * 0.3, 0, 0, 7); ctx.fill(); ctx.stroke();
+        lump(ctx, X, Y - u * 0.2, u * 0.46, u * 0.36);
       }
       break;
     }
@@ -454,7 +465,7 @@ export function drawProp(ctx, cam, sprites, pr, time, cheer) {
       ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#8aa6c8'; ctx.lineWidth = Math.max(1, u * 0.03);
       for (let k = -2; k <= 2; k++) {
         const X = cam.X(b.x - s * k * 0.85), Y = cam.Y(b.y + c * k * 0.85, 0.8);
-        ctx.beginPath(); ctx.ellipse(X, Y - u * 0.14, u * 0.5, u * 0.3, 0, 0, 7); ctx.fill(); ctx.stroke();
+        lump(ctx, X, Y - u * 0.2, u * 0.52, u * 0.38);
       }
       break;
     }

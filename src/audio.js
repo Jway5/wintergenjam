@@ -1,7 +1,7 @@
 // All sound is synthesised with Web Audio: no audio files. Effects are short noise bursts
-// and tones; the music is a small generative bell loop.
+// and tones; the music is a small arranged loop that reacts to the match.
 
-let ac = null, master = null, sfxGain = null, musicGain = null, noiseBuf = null;
+let ac = null, master = null, limiter = null, sfxGain = null, musicGain = null, noiseBuf = null;
 let musicOn = true, started = false, musicTimer = null;
 export const settings = { volume: 0.7, music: 0.5 };
 
@@ -10,9 +10,12 @@ function ensure() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return false;
   ac = new AC();
-  master = ac.createGain(); master.gain.value = settings.volume; master.connect(ac.destination);
+  master = ac.createGain(); master.gain.value = settings.volume;
+  // keeps a busy ten-player brawl from clipping
+  limiter = ac.createDynamicsCompressor(); limiter.threshold.value = -12; limiter.ratio.value = 8; limiter.attack.value = 0.003; limiter.release.value = 0.18;
+  master.connect(limiter); limiter.connect(ac.destination);
   sfxGain = ac.createGain(); sfxGain.gain.value = 0.9; sfxGain.connect(master);
-  musicGain = ac.createGain(); musicGain.gain.value = settings.music * 0.5; musicGain.connect(master);
+  musicGain = ac.createGain(); musicGain.gain.value = settings.music * 1.2; musicGain.connect(master);
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -27,7 +30,7 @@ export function unlock() {
 }
 
 export function setVolume(v) { settings.volume = v; if (master) master.gain.value = v; }
-export function setMusic(v) { settings.music = v; if (musicGain) musicGain.gain.value = v * 0.5; }
+export function setMusic(v) { settings.music = v; if (musicGain) musicGain.gain.value = v * 1.2; }
 
 function noise(dur, freq, q, vol, type = 'bandpass', slideTo = 0, pan = 0) {
   if (!ac) return;
@@ -69,6 +72,7 @@ export const sfx = {
   ball(pan = 0, gain = 1, p = 1) { if (limited('ball', 45)) return; tone(95 + p * 12, 0.16, Math.min(0.5, 0.2 + p * 0.07) * gain, 'sine', 48, 0, pan); noise(0.1, 420, 0.7, 0.2 * gain, 'lowpass', 150, pan); },
   bounce(pan = 0, gain = 1) { tone(70, 0.25, 0.45 * gain, 'sine', 38, 0, pan); noise(0.18, 300, 0.7, 0.3 * gain, 'lowpass', 100, pan); },
   crush(pan = 0, gain = 1) { tone(60, 0.3, 0.5 * gain, 'sine', 30, 0, pan); noise(0.25, 260, 0.7, 0.45 * gain, 'lowpass', 90, pan); },
+  rolled(pan = 0, gain = 1) { for (let i = 0; i < 5; i++) tone(880 - i * 90, 0.2, 0.15 * gain, 'triangle', 420 - i * 40, i * 0.17, pan); noise(0.5, 380, 0.7, 0.35 * gain, 'lowpass', 120, pan); },
   slam(pan = 0, gain = 1) { tone(80, 0.4, 0.6 * gain, 'sine', 30, 0, pan); noise(0.4, 380, 0.6, 0.5 * gain, 'lowpass', 80, pan); },
   boom(pan = 0, gain = 1) { tone(110, 0.3, 0.4 * gain, 'sine', 40, 0, pan); noise(0.35, 700, 0.5, 0.45 * gain, 'lowpass', 120, pan); },
   whoosh(pan = 0, gain = 1) { noise(0.28, 500, 1.4, 0.3 * gain, 'bandpass', 2600, pan); },
@@ -120,39 +124,76 @@ function startWind() {
   src.start(); lfo.start(); lfo2.start();
 }
 
-// ---- music: bells over a slow bass, in D major pentatonic
+// ---- music: sixteen bars in D major, arranged as A A B A. Bells carry the tune over a soft
+// pad and bass; sleigh bells always, drums and a high line join when the match gets tense.
 
-const SCALE = [293.66, 329.63, 369.99, 440, 493.88, 587.33, 659.25, 739.99, 880];
-const BASS = [73.42, 55, 61.74, 49];
-let step = 0, intensity = 0;
+const EIGHTH = 0.235;
+const hz = (n) => 440 * Math.pow(2, (n - 69) / 12); // MIDI note number to frequency
+const CH = { D: [50, 62, 66, 69], A: [45, 61, 64, 69], Bm: [47, 62, 66, 71], G: [43, 62, 67, 71], Em: [52, 64, 67, 71], Fs: [54, 61, 66, 69] };
+const PART_A = {
+  chords: ['D', 'A', 'Bm', 'G'],
+  tune: [78, 0, 74, 0, 81, 0, 78, 76, 73, 0, 76, 0, 81, 0, 0, 0, 78, 0, 74, 78, 83, 0, 81, 78, 79, 0, 78, 76, 74, 0, 0, 0],
+};
+const PART_B = {
+  chords: ['Em', 'G', 'Fs', 'A'],
+  tune: [79, 0, 83, 0, 86, 0, 83, 79, 78, 79, 83, 0, 81, 0, 79, 0, 78, 0, 81, 0, 85, 0, 81, 78, 76, 78, 79, 81, 85, 0, 88, 0],
+};
+const SONG = [PART_A, PART_A, PART_B, PART_A];
+let step = 0, nextAt = 0, intensity = 0;
 export function setIntensity(v) { intensity = v; }
 
-function bell(freq, t, vol) {
-  const o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain();
-  o.type = 'sine'; o.frequency.value = freq; o2.type = 'sine'; o2.frequency.value = freq * 2.76;
-  const g2 = ac.createGain(); g2.gain.value = 0.22;
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, t + 1.6);
-  o.connect(g); o2.connect(g2); g2.connect(g); g.connect(musicGain);
-  o.start(t); o2.start(t); o.stop(t + 1.7); o2.stop(t + 1.7);
+function voice(type, freq, t, dur, vol, attack = 0.01, slideTo = 0) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  o.connect(g); g.connect(musicGain); o.start(t); o.stop(t + dur + 0.05);
+}
+function bell(n, t, vol) { const f0 = hz(n); voice('sine', f0, t, 1.5, vol, 0.006); voice('sine', f0 * 2.76, t, 0.5, vol * 0.22, 0.003); voice('triangle', f0 * 2, t, 0.35, vol * 0.18, 0.003); }
+function shaker(t, vol, freq) {
+  const s = ac.createBufferSource(), f0 = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f0.type = 'bandpass'; f0.frequency.value = freq; f0.Q.value = 3;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.09);
+  s.connect(f0); f0.connect(g); g.connect(musicGain); s.start(t, (step * 0.037) % 0.8); s.stop(t + 0.1);
 }
 
-function musicStep() {
-  if (!ac || !musicOn) return;
-  const t = ac.currentTime + 0.05;
-  const bar = Math.floor(step / 8) % 4, beat = step % 8;
-  const seed = (step * 7 + bar * 13) % 11;
+function playStep(t) {
+  const part = SONG[Math.floor(step / 32) % SONG.length], i = step % 32, beat = i % 8;
+  const chord = CH[part.chords[Math.floor(i / 8)]];
+  const hot = intensity > 0.5;
   if (beat === 0) {
-    const o = ac.createOscillator(), g = ac.createGain();
-    o.type = 'triangle'; o.frequency.value = BASS[bar];
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.22, t + 0.05); g.gain.exponentialRampToValueAtTime(0.001, t + 2.2);
-    o.connect(g); g.connect(musicGain); o.start(t); o.stop(t + 2.3);
+    voice('triangle', hz(chord[0] - 12), t, 1.7, 0.24, 0.03);
+    for (const n of chord.slice(1)) voice('sine', hz(n), t, 2.0, 0.035, 0.35);
   }
-  const pattern = [0, 2, 4, 2, 5, 4, 2, 1];
-  const root = [0, 3, 1, 2][bar];
-  if (beat % 2 === 0 || seed < 4 || intensity > 0.5) bell(SCALE[(pattern[beat] + root) % SCALE.length], t, 0.12);
-  if (intensity > 0.5 && beat % 2 === 1) bell(SCALE[(pattern[(beat + 3) % 8] + root + 2) % SCALE.length] * 2, t, 0.05);
+  if (beat === 4) voice('triangle', hz(chord[0] - 5), t, 0.8, 0.13, 0.02);
+  const n = part.tune[i];
+  if (n) bell(n, t, beat % 4 === 0 ? 0.13 : 0.095);
+  else if (i % 2 === 0) bell(chord[1 + (i / 2) % 3] + 12, t, 0.03); // quiet arpeggio in the gaps
+  shaker(t, beat % 2 ? 0.035 : 0.06, 7200);
+  if (hot) {
+    if (beat === 0 || beat === 4 || i === 31) voice('sine', 120, t, 0.2, 0.42, 0.003, 42);
+    if (beat === 2 || beat === 6) shaker(t, 0.2, 2100);
+    voice('triangle', hz(chord[0] + (beat % 2 ? 12 : 0)), t, 0.16, 0.1, 0.005);
+    if (n && beat % 4 === 0) bell(n + 12, t, 0.03);
+  }
   step++;
 }
 
-function startMusic() { if (musicTimer) return; musicTimer = setInterval(musicStep, 300); }
+function musicTick() {
+  if (!ac || !musicOn) return;
+  const now = ac.currentTime;
+  if (nextAt < now - 0.3) nextAt = now + 0.06; // tab was asleep: do not catch up
+  while (nextAt < now + 0.35) { playStep(Math.max(nextAt, now)); nextAt += intensity > 0.5 ? EIGHTH * 0.93 : EIGHTH; }
+}
+
+function startMusic() { if (musicTimer) return; nextAt = 0; musicTimer = setInterval(musicTick, 90); }
 export function toggleMusic() { musicOn = !musicOn; if (musicOn && started) startMusic(); else if (musicTimer) { clearInterval(musicTimer); musicTimer = null; } return musicOn; }
+
+// Loudness of what is playing right now, for tests: {peak, rms}
+export function meter() {
+  if (!ac) return null;
+  if (!meter.node) { meter.node = ac.createAnalyser(); meter.node.fftSize = 8192; limiter.connect(meter.node); }
+  const d = new Float32Array(8192); meter.node.getFloatTimeDomainData(d);
+  let peak = 0, sum = 0; for (const v of d) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
+  return { peak, rms: Math.sqrt(sum / d.length), state: ac.state };
+}

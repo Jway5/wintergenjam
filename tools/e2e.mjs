@@ -31,6 +31,10 @@ export default async ({ page, sleep }) => {
   await page.clickText('Back to the match'); await sleep(200);
   ok('resume', await page.eval(`!__app.paused && __app.state === 'play'`));
 
+  // sound: something plays, nothing clips
+  let peak = 0, rms = 0;
+  for (let i = 0; i < 25; i++) { const m = await page.eval(`import('/src/audio.js').then((a) => { a.setIntensity(1); return a.meter(); })`); if (m) { peak = Math.max(peak, m.peak); rms = Math.max(rms, m.rms); } await sleep(120); }
+  ok(`sound plays without clipping (peak ${peak.toFixed(2)}, loudest rms ${rms.toFixed(3)})`, peak > 0.02 && peak < 1);
   await page.press('Digit1');
   ok('emote shows', await page.until('__app.renderer.emotes.size > 0', 1000));
   // aiming at a body hits it: put a bot right of us and click on its chest

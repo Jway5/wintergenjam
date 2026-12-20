@@ -51,6 +51,11 @@ export default async ({ page: host, open, sleep }) => {
   await host.eval(`{ const w = __app.match.world, p = ${onHost}; p.x = w.gift.x; p.y = w.gift.y; }`);
   ok('guest gets the power-up', await guest.until(me + '.gift', 1500));
   await guest.shot('mp_guest');
+  // the big ball rolls the guest up on both screens
+  await host.eval(`{ const w = __app.match.world, p = ${onHost}, b = w.ball; w.phase = 'play'; b.active = true; b.lockT = b.frozenT = 0; p.shieldT = 0; p.invulnT = 0; p.crushCd = 0; p.hp = p.hero.hp; for (const q of w.players) if (q !== p) { q.x = -20; q.y = 8; } p.x = 6; p.y = 5; b.x = 3.4; b.y = 5; b.vx = 10; b.vy = 0; }`);
+  ok('guest is rolled up', (await host.until(onHost + '.stuck', 2500)) && (await guest.until(me + '.stuck', 1500)));
+  await guest.shot('mp_rolled');
+  ok('and thrown out again', await guest.until('!' + me + '.stuck', 4000));
   // finish the match quickly
   await host.eval(`{ const w = __app.match.world; w.score[0] = 2; w.phase = 'play'; const b = w.ball; b.active = true; b.x = 29; b.y = 0; b.vx = 9; b.vy = 0; b.lockT = 0; b.frozenT = 0; }`);
   ok('both see the result', (await host.until(`__app.state === 'results'`, 12000)) && (await guest.until(`__app.state === 'results'`, 4000)));

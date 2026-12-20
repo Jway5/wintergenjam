@@ -137,8 +137,13 @@ const app = {
   // called by the network layer
   netLobby(lobby) {
     this.lobby = lobby;
-    if (this.state === 'results' || this.state === 'menu' || screens.current === 'join') { this.state = 'select'; this.match = null; hud.hide(); if (!this.demo) this.startDemo(); screens.select(lobby); }
-    else if (this.state === 'select') { if (screens.current !== 'select') screens.select(lobby); else screens.updateLobby(lobby); }
+    if (this.state === 'play' && this.match) return;
+    if (this.state !== 'select' || screens.current !== 'select') {
+      this.state = 'select'; this.match = null; this.paused = false;
+      hud.hide(); input.enabled = false; canvas.classList.add('menu');
+      if (!this.demo) this.startDemo();
+      screens.select(lobby);
+    } else screens.updateLobby(lobby);
   },
   netError(text) {
     this.leaveNet();
@@ -199,6 +204,13 @@ if (q.has('solo')) {
   for (let i = 0; i < +(q.get('skip') || 0) * 60; i++) { app.match.update(1 / 60); if (i % 30 === 0) R.fx.clear(); }
 }
 if (q.has('debug')) R.debug = true;
+// multiplayer test hooks: ?mphost=CODE&autostart=2 and ?mpjoin=CODE
+if (q.get('mphost')) {
+  app.openSelect('host'); app.net.forceCode = q.get('mphost').toUpperCase();
+  const need = +(q.get('autostart') || 0);
+  if (need) { const iv = setInterval(() => { if (app.state === 'select' && app.lobby && app.lobby.code && app.lobby.players.length >= need) { clearInterval(iv); app.startFromSelect(); } }, 500); }
+}
+if (q.get('mpjoin')) app.joinRoom(q.get('mpjoin'));
 if (q.has('results')) { const m = app.match || app.demo; for (let i = 0; i < 60 * 60 * 8 && m.world.phase !== 'over'; i++) m.update(1 / 60); R.fx.clear(); app.match = m; app.showResults(m.world); }
 window.__app = app;
 void sfx;

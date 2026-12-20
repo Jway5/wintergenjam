@@ -53,6 +53,7 @@ export class Match {
         for (const e of w.events) this.handle(e);
         w.events.length = 0;
       }
+      if (this.onTick) this.onTick(w);
     }
     if (steps === 5) this.acc = 0;
     if (w.phase === 'over' && !this.ended) { this.endT += dt; if (this.endT > 3.2) { this.ended = true; if (this.onEnd) this.onEnd(w); } }

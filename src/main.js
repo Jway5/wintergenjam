@@ -186,7 +186,7 @@ input.onKey = (code) => {
 window.addEventListener('keydown', (e) => { if (e.code === 'Tab' || e.code === 'F3') e.preventDefault(); });
 window.addEventListener('keyup', (e) => { if (e.code === 'Tab') hud.toggleBoard(false); });
 
-window.addEventListener('blur', () => { if (app.state === 'play' && app.mode === 'solo' && !app.paused && !navigator.webdriver) app.togglePause(); });
+window.addEventListener('blur', () => { hud.toggleBoard(false); if (app.state === 'play' && app.mode === 'solo' && !app.paused && !navigator.webdriver) app.togglePause(); });
 
 let last = performance.now(), time = 0;
 function loop(now) {
@@ -244,6 +244,6 @@ if (q.has('gallery')) {
     drawHero(c, cam, { id: row + 1, team: row % 2, hero: HEROES[id] }, { x: 0, y: 0, z: pose.z || 0, face: pose.face, speed: pose.speed || 0, walk: 1.1, me: col === 0, flash: pose.flash || 0, hitAge: pose.hitAge ?? 99, throwAge: pose.throwAge ?? 99, frozen: !!pose.frozen, slide: !!pose.slide, charging: !!pose.charging, charge: pose.charge || 0, windup: pose.windup ?? -1, castBall: true, both: false, reflect: !!pose.reflect, invuln: false, haste: col === 3, slow: false, alpha: 1 }, 1.3);
   }));
 }
-window.__app = app;
+window.__app = app; window.__heroes = HEROES;
 void sfx;
 requestAnimationFrame(loop);

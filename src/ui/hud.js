@@ -88,7 +88,7 @@ export class Hud {
       this.tip = null; this.tipQueue = this.buildTips(me);
       this.hint.classList.remove('hidden');
     } else { this.hint.classList.add('hidden'); this.tipQueue = []; }
-    this.buff.classList.add('hidden'); this.buffKind = null; this.alert.classList.add('hidden');
+    this.buff.classList.add('hidden'); this.buffKind = null; this.alert.classList.add('hidden'); this.alertTxt = '';
     this.feed.innerHTML = '';
     this.annQ.length = 0; this.annT = 0; this.ann.classList.remove('show');
     this.respawn.classList.add('hidden');
@@ -106,7 +106,7 @@ export class Hud {
     const done = (this.app && this.app.settings.tips) || {};
     const h = me.hero;
     const all = [
-      { id: 'pack', text: 'Hold <kbd>LMB</kbd> until the ring turns gold: a <b>packed snowball</b> hits harder and pushes more.', when: () => true, did: (p) => p.throwC >= 0.95 },
+      { id: 'pack', text: 'Hold <kbd>LMB</kbd> until the ring turns gold: a <b>packed snowball</b> hits harder and pushes more.', when: () => true, did: (p) => p.throwC >= 0.95 || p.charge >= BASIC.chargeMax },
       { id: 'sp_' + h.id, text: `<kbd>RMB</kbd> throws your special, <b>${esc(h.special.name)}</b>. ${esc(h.special.desc)}`, when: (p) => p.cd.special === 0, did: (p) => p.cd.special > 0 },
       { id: 'ex_' + h.id, text: `<kbd>SPACE</kbd> is <b>${esc(h.extra.name)}</b>. ${esc(h.extra.desc)}`, when: (p) => p.cd.extra === 0, did: (p) => p.cd.extra > 0 },
       { id: 'gift', text: 'A <b>present</b> has landed on the centre line. Walk over it for a power-up.', when: (p, w) => w.gift && w.gift.t <= 0, did: (p) => !!p.gift, until: (w) => w.gift.t > 0 },
@@ -194,13 +194,13 @@ export class Hud {
         this.feedLine(`${this.nameTag(p)} <span>opened</span> <b class="gold">${def.name}</b>`);
         break;
       }
-      case 'overtime': this.announce('OVERTIME', 'Next goal wins. Pushes are twice as strong.', 3, 'go'); break;
+      case 'overtime': this.announce('OVERTIME', 'Next goal wins. After two minutes: whoever has the ball in the other half.', 4, 'go'); break;
       case 'ballstuck': this.announce('Ball reset', 'It was stuck.', 1.6); break;
       case 'ballspawn': if (w.tick > 300) this.announce('', 'The big snowball is back in the middle', 1.6); break;
       case 'over': {
         const me = w.byId.get(meId);
         const won = me ? me.team === e.team : true;
-        this.announce(me ? (won ? 'VICTORY' : 'DEFEAT') : TEAM[e.team].name + ' wins', `${w.score[0]} : ${w.score[1]}`, 4, won ? 'good' : 'bad');
+        this.announce(me ? (won ? 'VICTORY' : 'DEFEAT') : TEAM[e.team].name + ' wins', `${w.score[0]} : ${w.score[1]}${w.score[0] === w.score[1] ? ' — the ball decides' : ''}`, 4, won ? 'good' : 'bad');
         break;
       }
     }
@@ -213,10 +213,10 @@ export class Hud {
     if (secs !== this.lastSec || w.overtime !== this.wasOT) {
       this.lastSec = secs; this.wasOT = w.overtime;
       const t = this.scorebox.querySelector('.time');
-      t.textContent = w.overtime ? 'OT' : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-      t.classList.toggle('low', !w.overtime && secs <= 30);
-      this.scorebox.querySelector('.sub').textContent = w.overtime ? 'golden goal' : `first to ${w.goalsToWin}`;
-      if (!w.overtime && secs <= 10 && secs > 0 && w.phase === 'play') sfx.tick();
+      t.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+      t.classList.toggle('low', w.overtime || secs <= 30);
+      this.scorebox.querySelector('.sub').textContent = w.overtime ? 'overtime' : `first to ${w.goalsToWin}`;
+      if (secs <= 10 && secs > 0 && w.phase === 'play') sfx.tick();
     }
     if (w.phase === 'countdown') {
       const n = Math.ceil(w.phaseT / 60);

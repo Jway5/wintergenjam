@@ -12,6 +12,7 @@ export const DT = 1 / TPS;
 export const RULES = {
   goalsToWin: 3,
   matchTicks: 6 * 60 * S,
+  overtimeTicks: 2 * 60 * S,
   respawnTicks: 8 * S,
   spawnProtect: 2 * S,
   countdownTicks: 4 * S,
@@ -133,9 +134,11 @@ export class World {
     } else if (this.phase === 'goal') {
       if (--this.phaseT <= 0) { this.phase = 'play'; this.resetBall(); }
     } else if (this.phase === 'play') {
-      if (!this.overtime && --this.timeLeft <= 0) {
-        if (this.score[0] !== this.score[1]) this.finish(this.score[0] > this.score[1] ? 0 : 1);
-        else { this.overtime = true; this.otTick = this.tick; this.ev({ e: 'overtime' }); }
+      if (--this.timeLeft <= 0) {
+        // overtime is over too: the team that has the ball in the other half wins
+        if (this.overtime) this.finish(this.ball.x !== 0 ? (this.ball.x > 0 ? 0 : 1) : Math.max(0, this.ball.lastTeam));
+        else if (this.score[0] !== this.score[1]) this.finish(this.score[0] > this.score[1] ? 0 : 1);
+        else { this.overtime = true; this.timeLeft = RULES.overtimeTicks; this.ev({ e: 'overtime' }); }
       }
     }
 
@@ -1020,7 +1023,7 @@ export class World {
   // Pushes get stronger as the match goes on, so a game cannot stall: +12 % per minute,
   // and in overtime from double strength upwards.
   pace() {
-    if (this.overtime) return 2 + (this.tick - this.otTick) / (30 * S);
+    if (this.overtime) return 2 + (RULES.overtimeTicks - this.timeLeft) / (30 * S);
     return 1 + 0.12 * (this.matchTicks - this.timeLeft) / (60 * S);
   }
 

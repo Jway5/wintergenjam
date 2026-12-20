@@ -2,7 +2,7 @@
 
 A 5v5 snowball arena for the browser, made for [Winter GenJam 2026](https://itch.io/jam/wintergenjam2026) (theme: **snowball**).
 
-Two teams fight with snowballs over one giant snowball in the middle of the arena and try to roll it into the other team's fort. The big ball grows as it rolls, crushes whoever stands in front of it, and is the best cover on the map. Play against bots or with friends through a room code.
+Two teams fight with snowballs over one giant snowball in the middle of the arena and try to roll it into the other team's fort. The big ball grows as it rolls, blocks snowballs, and at full speed it rolls people up and carries them along. Twelve heroes, play against bots or with friends through a room code.
 
 ## Play
 
@@ -18,18 +18,23 @@ Two teams fight with snowballs over one giant snowball in the middle of the aren
 | Left mouse button | snowball: tap for a quick one, hold to pack a bigger one |
 | Right mouse button or `E` | your hero's special snowball |
 | `Space` or `Shift` | your hero's extra ability |
+| `1` to `4` | emotes |
 | `Tab` | scoreboard |
 | `Esc` | menu |
 | `M` | music on/off |
 | `F3` | show hitboxes |
 
+A gamepad works too: left stick moves, right stick aims, RT throws, LT is the special, RB the extra ability.
+
 ### Rules
 
-- First team to 3 goals wins (2 or 5 with the *Match* setting). After 6 minutes the team ahead wins; a tie goes to golden goal.
+- First team to 3 goals wins (2 or 5 with the *Match* setting). After 6 minutes the team ahead wins. A tie goes to overtime: the next goal wins, and after two minutes the team that has the ball in the other half.
 - Every snowball and most abilities push the big ball. Stand behind it to roll it forward.
 - Knocked-out heroes are snowmen for 8 seconds and come back at their fort.
-- Hot cocoa at four spots restores warmth. The pond in the middle is slippery.
-- Pushes get 12 % stronger every minute, and twice as strong in overtime, so no match stalls.
+- A slow ball bumps you aside, a fast one hurts, and above a certain speed it picks you up: you go round with it for a moment and are thrown out.
+- A present drops on the centre line every half minute. It holds one of four power-ups: Mega Mittens (pack three times as fast), Rocket Skates (speed, no slipping), Snow Plough (stronger pushes) or a Snow Globe (soaks up damage).
+- Hot cocoa at six spots restores warmth. The pond in the middle is slippery.
+- Pushes get 12 % stronger every minute, and at least twice as strong in overtime, so no match stalls.
 
 ## Heroes
 
@@ -45,6 +50,10 @@ Everyone has the same basic snowball, plus one special snowball and one extra ab
 | Hoot the snow owl | artillery | Snow Bomb: lobbed over cover, area damage | Gale: blows enemies, shots and the ball away |
 | Bertha the walrus | bruiser | Tusk Hook: pulls an enemy or the ball | Blubber Bounce: reflects snowballs |
 | Hazel the snow hare | marksman | Flurry: five snowballs in a cone | Bunny Hop: leap over cover |
+| Mika the husky | vanguard | Snowdrift: a patch of deep snow that slows | Pack Howl: the whole team runs faster |
+| Bucky the beaver | engineer | Sap Ball: roots an enemy to the spot | Snow Cannon: a turret that throws snowballs |
+| Lumi the lynx | ambusher | Comeback: flies out and returns, hits twice | Snow Dive: hidden and fast |
+| Sunny the seal | guardian | Splash: bursts on impact, pushes everyone apart | Bubble: a shield for an ally |
 
 The full design, with numbers, is in [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md).
 
@@ -52,7 +61,7 @@ The full design, with numbers, is in [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md
 
 One player presses *Host a game* and shares the five-character room code; the others press *Join a game* and type it in. Free places are filled with bots.
 
-The host's browser runs the match and the others connect to it directly (WebRTC), so the game needs no server of its own. Finding each other goes through the free public PeerJS broker, which therefore has to be reachable. Some strict firewalls block direct connections. If the host closes the page the match ends; if another player leaves, a bot takes over.
+The host's browser runs the match and the others connect to it directly (WebRTC), so the game needs no server of its own. Guests predict their own hero, so it reacts at once even on a slow line. Finding each other goes through the free public PeerJS broker, which therefore has to be reachable. Some strict firewalls block direct connections. If the host closes the page the match ends; if another player leaves, a bot takes over.
 
 ## How it is built
 
@@ -68,7 +77,11 @@ The host's browser runs the match and the others connect to it directly (WebRTC)
 |---|---|
 | `node tools/serve.mjs` | local web server |
 | `node tools/smoke.mjs` | simulation sanity check with random inputs |
-| `node tools/balance.mjs 100 5 2` | 100 bot-versus-bot matches, 5v5, hard bots: win rate and stats per hero |
+| `node tools/balance.mjs 400 5 2` | 400 bot-versus-bot matches, 5v5, hard bots, on several cores: win rate and stats per hero |
+| `node tools/play.mjs tools/e2e.mjs` | plays the real game in headless Chrome with real input and checks every ability |
+| `node tools/play.mjs tools/mp.mjs` | host and guest in two pages, optionally with `LAG=90` |
+| `node tools/play.mjs tools/small.mjs` | layout at the window sizes itch.io uses |
+| `node tools/play.mjs tools/perf.mjs` | frame cost per time of day and resolution |
 | `node tools/diag.mjs` | trace of the big ball over one bot match |
 | `node tools/build.mjs` | `dist/pack-and-roll.zip` for itch.io |
 

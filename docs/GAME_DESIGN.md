@@ -17,10 +17,12 @@ The theme is used twice: snowballs are the weapons, and the objective is a ball 
 
 ## Match rules ("Rush")
 
-- First team to **3 goals** wins, or the team ahead after **6:00**. A tie goes to golden-goal overtime.
-- Knocked-out players turn into a snowman and respawn at their igloo after 6 s, with 2 s of protection.
+- First team to **3 goals** wins, or the team ahead after **6:00**. A tie goes to overtime: next goal wins, after 2:00 the team that has the ball in the other half.
+- Knocked-out players turn into a snowman and respawn at their fort after 8 s, with 2 s of protection.
 - After a goal the ball resets to the centre pond and is locked for 3 s.
-- Hot cocoa mugs spawn at four spots and restore warmth.
+- Hot cocoa mugs spawn at six spots and restore warmth.
+- Every 30 s a present parachutes onto the centre line, top and bottom in turn, with one of four short power-ups. It gives both teams a reason to leave the ball for a moment.
+- Pushes get 12 % stronger per minute and at least double in overtime, so a match always ends.
 - Warmth (HP) regenerates slowly after 5 s without taking damage.
 
 ## Controls
@@ -32,6 +34,7 @@ The theme is used twice: snowballs are the weapons, and the objective is a ball 
 | Left mouse | basic snowball: tap for a quick one, hold to pack a bigger one |
 | Right mouse / E | special snowball (unique per hero) |
 | Space / Shift | extra ability (unique per hero) |
+| 1 to 4 | emotes |
 | Tab | scoreboard |
 
 ## Combat model
@@ -39,7 +42,9 @@ The theme is used twice: snowballs are the weapons, and the objective is a ball 
 - Fixed simulation step: 60 ticks per second. All timings are frame data (wind-up, active, recovery) in ticks.
 - Everything is a circle hitbox on the ground plane; walls are oriented boxes. F3 shows hitboxes.
 - Abilities have a wind-up during which the hero is slowed, then a release, then a cooldown.
-- Crowd control: **freeze** (stun, target is encased in ice), **slow**, **knockback**, **pull**. After a freeze the target is immune to freezes for 1.5 s.
+- Crowd control: **freeze** (stun, target is encased in ice), **slow**, **knockback**, **pull**. After a freeze the target is immune to freezes for 1.5 s. **Root** stops walking but not throwing. A **bubble** soaks up damage and blocks all of these.
+- The cursor aims at body height: clicking on an enemy hits them. Abilities that land on the ground use the spot under the cursor.
+- A press up to 9 ticks before a button is ready still counts (input buffer).
 
 ### Basic snowball (all heroes)
 
@@ -55,9 +60,10 @@ Packing slows the hero to 70 %. Damage per second is the same for tapping and pa
 
 ## The big snowball
 
-- Radius 1.4, grows by 0.02 per unit rolled up to 2.4. It gets heavier but loses speed more slowly, so a big ball keeps rolling.
+- Radius 1.3, grows as it rolls up to 2.0. It gets heavier but loses speed more slowly, so a big ball keeps rolling.
 - Any snowball or ability that hits it pushes it. It bounces off walls and trees.
 - A fast ball crushes players in its path: damage by speed plus a knock aside.
+- Above speed 5 it **rolls people up**: they stick to it, go round with it for up to 1.3 s, and are thrown out sideways. This is the signature moment of the game, for friend and foe alike.
 - It blocks snowballs, so it is cover.
 - On the frozen pond it barely loses speed.
 
@@ -68,19 +74,25 @@ Every hero has the basic snowball, one **special snowball** and one **extra abil
 | Hero | Role | Warmth | Speed | Special snowball | Extra ability |
 |---|---|---|---|---|---|
 | Pip the penguin | skirmisher | 95 | 5.3 | **Skipper**: ricochets up to 3 times, stronger after each bounce | **Belly Slide**: dash that rams enemies and the ball |
-| Bruno the yeti | tank, pusher | 150 | 4.5 | **Boulder**: rolling ball that grows on the way, pierces and shoves | **Avalanche Slam**: area knockback around him |
-| Fenna the arctic fox | assassin | 85 | 5.6 | **Icicle**: fast, thin, long-range, pierces one target | **Flurry Step**: blink and a burst of speed |
+| Bruno the yeti | tank, pusher | 165 | 4.75 | **Boulder**: rolling ball that grows on the way, pierces and shoves | **Avalanche Slam**: area knockback around him |
+| Fenna the arctic fox | assassin | 88 | 5.6 | **Icicle**: fast, thin, long-range, pierces one target | **Flurry Step**: blink and a burst of speed |
 | Knut the snowman | controller | 105 | 4.8 | **Deep Freeze**: freezes an enemy, or locks the big ball in place | **Snow Wall**: wall that blocks enemies, their snowballs and the ball |
 | Greta the reindeer | support | 100 | 5.1 | **Jingle Ball**: heals an ally or hurts and slows an enemy | **Cocoa Campfire**: healing zone |
 | Hoot the snow owl | artillery | 85 | 5.1 | **Snow Bomb**: lobbed over cover, area damage and slow | **Gale**: cone that blows enemies, snowballs and the ball away |
-| Bertha the walrus | bruiser | 135 | 4.6 | **Tusk Hook**: pulls an enemy, or the big ball, towards her | **Blubber Bounce**: reflects snowballs |
-| Hazel the snow hare | marksman | 90 | 5.4 | **Flurry**: five small snowballs in a cone | **Bunny Hop**: leap over obstacles, slows on landing |
+| Bertha the walrus | bruiser | 142 | 4.6 | **Tusk Hook**: pulls an enemy, or the big ball, towards her | **Blubber Bounce**: reflects snowballs |
+| Hazel the snow hare | marksman | 87 | 5.4 | **Flurry**: five small snowballs in a cone | **Bunny Hop**: leap over obstacles, slows on landing |
+| Mika the husky | vanguard | 110 | 5.3 | **Snowdrift**: deep snow that slows enemies and the ball | **Pack Howl**: speed for the team, shakes off slows |
+| Bucky the beaver | engineer | 105 | 4.9 | **Sap Ball**: roots an enemy | **Snow Cannon**: a turret for 8 s |
+| Lumi the lynx | ambusher | 98 | 5.5 | **Comeback**: flies out and back, hits both ways | **Snow Dive**: hidden and fast for 2.5 s |
+| Sunny the seal | guardian | 110 | 5.0 | **Splash**: bursts, pushes everyone apart | **Bubble**: shield for an ally |
 
-Exact numbers live in `src/sim/heroes.js` and are tuned with `tools/balance.mjs` (bot-versus-bot matches without graphics).
+Exact numbers live in `src/sim/heroes.js` and are tuned with `tools/balance.mjs` (bot-versus-bot matches without graphics). Over 480 matches of hard bots every hero won between 44 and 55 percent.
 
 ## Arena
 
-A snowy clearing, 60 x 34 units, mirrored left/right. Forts with the goal mouth at both ends, igloos as spawn points, a frozen pond in the centre (slippery for heroes, fast for the ball), pine trees and rocks as cover, cocoa spots at the top, bottom and on both sides.
+A snowy clearing, 60 x 34 units, mirrored left/right and top/bottom. The fort walls make each end a funnel, so a ball rolled along the edge slides into the goal instead of dying in a corner. A frozen pond in the centre (slippery for heroes, fast for the ball), rocks, log piles, barricades and pines as cover. Every gap is either closed or wide enough for the ball. A crowd watches from behind the fence and cheers.
+
+Matches take place by day, at sunset or under northern lights. At dusk and at night the scene is lit by lanterns, campfires, the ball and the snowballs themselves.
 
 ## Bots
 
@@ -88,7 +100,7 @@ Bots pick a job several times per second (push the ball, fight, retreat for coco
 
 ## Multiplayer
 
-One player hosts; the host's browser runs the authoritative simulation and sends snapshots, the others send inputs. Connection is peer-to-peer (WebRTC) through a room code, so it works from a static page. Free slots are filled with bots.
+One player hosts; the host's browser runs the authoritative simulation and sends snapshots, the others send inputs and predict their own hero. Connection is peer-to-peer (WebRTC) through a room code, so it works from a static page. Free slots are filled with bots.
 
 ## Technology
 

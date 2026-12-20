@@ -46,7 +46,7 @@ if (!JOB && JOBS > 1) {
 for (let m = 0; m < (JOBS > 1 ? 0 : N); m++) {
   const w = new World({ seed: SEED * 1000 + m });
   const bots = [];
-  for (let team = 0; team < 2; team++) {
+  for (const team of process.env.SWAP ? [1, 0] : [0, 1]) { // SWAP=1: the right side is created (and updated) first
     for (const hero of pick(SIZE)) {
       const p = w.addPlayer({ team, hero, bot: true });
       bots.push(new Bot(w, p, LEVEL));

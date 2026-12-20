@@ -69,7 +69,7 @@ export class Net {
     this.app = app; this.role = null; this.peer = null; this.closed = false;
     this.players = [];        // host: [{id, name, team, hero, conn|null}]
     this.code = null; this.nextId = 1; this.match = null; this.evBuf = [];
-    this.conn = null; this.client = null; this.myId = 0; this.lobbyData = null;
+    this.conn = null; this.client = null; this.myId = 0;
     this.stopMetro = null; this.lastTick = 0;
   }
 
@@ -223,8 +223,8 @@ export class Net {
         p.cd.basic, p.cd.special, p.cd.extra, Math.min(99, w.tick - p.lastThrow), Math.min(99, w.tick - p.hitTick), p.stunT,
         p.leap ? [r2(p.leap.x1), r2(p.leap.y1)] : 0,
         p.gift ? [GIFT_IDS.indexOf(p.gift), p.giftT] : 0,
-        // what a guest needs to predict their own hero: last input seen, knockback, speed factors
         p.stuck ? [r2(p.stuck.phi), r2(p.stuck.dx), r2(p.stuck.dy)] : 0,
+        // what a guest needs to predict their own hero: last input seen, knockback, speed factors
         p.bot ? 0 : [acks.get(p.id) || 0, r2(p.kx), r2(p.ky), r2(p.slowMult), r2(p.hasteMult)],
       ]),
       q: w.projectiles.map((q) => [q.id, KINDS.indexOf(q.kind), q.owner, q.team, r2(q.x), r2(q.y), r2(q.z), r2(q.vx), r2(q.vy), r2(q.r), r2(q.c), r2(q.dist), q.lob ? [r2(q.lob.x1), r2(q.lob.y1), q.lob.t, q.lob.T] : 0]),
@@ -256,7 +256,11 @@ export class Net {
       conn.on('data', late((m) => { if (this.closed) return; got = true; clearTimeout(timer); try { this.clientMsg(m); } catch (e) { console.warn('bad message', e); } }));
       conn.on('close', () => { clearTimeout(timer); if (!this.closed) app.netError('The connection to the host was lost.'); });
     });
-    peer.on('error', (err) => { clearTimeout(timer); if (!this.closed) app.netError(friendly(err)); });
+    peer.on('error', (err) => {
+      // losing the matchmaking server does not matter once the direct connection stands
+      if (this.closed || (this.conn && this.conn.open)) return;
+      clearTimeout(timer); app.netError(friendly(err));
+    });
   }
 
   clientMsg(m) {
@@ -357,9 +361,9 @@ class NetClient {
       p.cd.basic = a[12]; p.cd.special = a[13]; p.cd.extra = a[14];
       p.lastThrow = m.k - a[15]; p.hitTick = m.k - a[16]; p.stunT = a[17];
       p.stuck = a[20] ? { phi: a[20][0], dx: a[20][1], dy: a[20][2] } : null;
-      if (a[21] && p.id === this.meId) this.reconcile(p, a[21], !!(f & 2048) || !!p.stuck);
       p.gift = a[19] ? GIFT_IDS[a[19][0]] : null; p.giftT = a[19] ? a[19][1] : 0;
       p.leap = a[18] ? { x1: a[18][0], y1: a[18][1] } : null;
+      if (a[21] && p.id === this.meId) this.reconcile(p, a[21], !!(f & 2048) || !!p.stuck);
     }
     const seen = new Set();
     for (const a of m.q) {

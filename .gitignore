@@ -2,3 +2,4 @@
 *.zip
 .shots/
 node_modules/
+dist/

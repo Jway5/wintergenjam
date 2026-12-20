@@ -58,13 +58,15 @@ export class Renderer {
 
     // ---- camera
     let tx = 0, ty = 0;
-    if (me) {
+    if (me && me.alive) {
       tx = me._rx; ty = me._ry;
-      if (me.alive && mouse) { tx += (mouse.wx - me._rx) * 0.14; ty += (mouse.wy - me._ry) * 0.14; }
-    } else if (ball.active) { tx = ball._rx * 0.8; ty = ball._ry * 0.6; }
+      if (mouse) { tx += (mouse.wx - me._rx) * 0.14; ty += (mouse.wy - me._ry) * 0.14; }
+    } else if (me && me.respawnT > 90 && ball.active) { tx = ball._rx; ty = ball._ry; }   // knocked out: watch the ball
+    else if (me) { tx = me.spawn ? me.spawn.x : me._rx; ty = me.spawn ? me.spawn.y : me._ry; }  // about to respawn
+    else if (ball.active) { tx = ball._rx * 0.8; ty = ball._ry * 0.6; }
     const viewW = cam.w / cam.scale, viewH = cam.h / (cam.scale * YS);
     const maxX = Math.max(0, HALF_W + GOAL_DEPTH + 2.5 - viewW / 2), maxY = Math.max(0, HALF_H + 2.6 - viewH / 2);
-    tx = clamp(tx, -maxX, maxX); ty = clamp(ty + 0.6, -maxY - 0.6, maxY + 1.2);
+    tx = clamp(tx, -maxX, maxX); ty = clamp(ty + 0.9, -maxY - 0.4, maxY + 2.6);
     const k = 1 - Math.exp(-7 * dt);
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
     cam.update(dt, time);

@@ -155,6 +155,7 @@ const app = {
 
 const screens = new Screens(document.getElementById('screens'), app);
 app.renderer = R; app.hud = hud; app.input = input; app.screens = screens;
+hud.cam = R.cam;
 
 setVolume(app.settings.volume); setMusic(app.settings.music);
 if (!HEROES[app.settings.hero]) app.settings.hero = HERO_IDS[0];

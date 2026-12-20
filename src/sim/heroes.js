@@ -17,12 +17,12 @@ export const BASIC = {
 
 export const PROJ = {
   skipper: { r: 0.3, speed: 19, range: 34, dmg: 14, bounces: 3, bounceDmg: 6, push: 0.7 },
-  boulder: { r: 0.6, speed: 8.5, range: 17, dmg: 14, dmgMax: 30, grow: 0.55, rMax: 1.35, pierce: 99, push: 2.0, pushMax: 4.8, kb: 5.5 },
+  boulder: { r: 0.6, speed: 8.5, range: 17, full: 9, dmg: 16, dmgMax: 34, grow: 0.8, rMax: 1.35, pierce: 99, push: 2.4, pushMax: 5.2, kb: 5.5 },
   icicle: { r: 0.18, speed: 30, range: 21, dmg: 30, pierce: 1, pierceMult: 0.6, slow: [0.7, 90], push: 0.8 },
   freeze: { r: 0.38, speed: 14, range: 13, dmg: 8, freeze: 78, ballFreeze: 150, push: 0 },
   jingle: { r: 0.45, speed: 16, range: 13, dmg: 14, heal: 26, slow: [0.75, 120], haste: [1.2, 120], push: 1 },
-  bomb: { r: 0.4, lob: 45, aoe: 2.4, dmg: 26, dmgEdge: 14, slow: [0.65, 90], push: 2.2, minRange: 3.5, maxRange: 15 },
-  hook: { r: 0.36, speed: 20, range: 11, dmg: 12, slow: [0.7, 60], pullBall: 3.6, push: 0 },
+  bomb: { r: 0.4, lob: 45, aoe: 2.4, dmg: 24, dmgEdge: 12, slow: [0.65, 90], push: 2.2, minRange: 3.5, maxRange: 15 },
+  hook: { r: 0.36, speed: 20, range: 11, dmg: 15, slow: [0.7, 60], pullBall: 3.6, push: 0 },
   pellet: { r: 0.22, speed: 18, range: 9.5, dmg: 8, push: 0.7 },
 };
 
@@ -38,9 +38,9 @@ export const HEROES = {
   bruno: {
     id: 'bruno', name: 'Bruno', title: 'the Yeti', role: 'Tank', hp: 150, speed: 4.5, r: 0.62, range: 6,
     blurb: 'Slow, hard to move, and the best pusher in the arena.',
-    special: { id: 'boulder', name: 'Boulder', windup: 18, cd: 9 * S, proj: 'boulder',
+    special: { id: 'boulder', name: 'Boulder', windup: 18, cd: 8 * S, proj: 'boulder',
       desc: 'Rolls a boulder of snow that grows on the way, ploughs through enemies and hits the big ball harder the further it rolled.' },
-    extra: { id: 'slam', name: 'Avalanche Slam', windup: 24, cd: 10 * S, radius: 3.2, dmg: 16, kb: 7.5, slow: [0.6, 90], ballPush: 3.2, armor: 0.7, moveMult: 0.35,
+    extra: { id: 'slam', name: 'Avalanche Slam', windup: 22, cd: 9 * S, radius: 3.2, dmg: 18, kb: 7.5, slow: [0.6, 90], ballPush: 3.2, armor: 0.7, moveMult: 0.35,
       desc: 'Pounds the ground: enemies around Bruno are hurt, thrown back and slowed, and the big ball is launched away.' },
   },
   fenna: {
@@ -70,7 +70,7 @@ export const HEROES = {
   hoot: {
     id: 'hoot', name: 'Hoot', title: 'the Snow Owl', role: 'Artillery', hp: 85, speed: 5.1, r: 0.45, range: 11,
     blurb: 'Drops snow from above. No wall and no big ball is cover against Hoot.',
-    special: { id: 'bomb', name: 'Snow Bomb', windup: 12, cd: 6.5 * S, proj: 'bomb',
+    special: { id: 'bomb', name: 'Snow Bomb', windup: 12, cd: 7 * S, proj: 'bomb',
       desc: 'Lobs a snow bomb over everything to the target spot. Area damage and slow where it lands.' },
     extra: { id: 'gale', name: 'Gale', windup: 8, cd: 10 * S, range: 6, half: 0.62, dmg: 6, kb: 9.5, ballPush: 2.8,
       desc: 'A gust of wind in a cone: blows enemies back, turns their snowballs around and shoves the big ball.' },
@@ -78,7 +78,7 @@ export const HEROES = {
   bertha: {
     id: 'bertha', name: 'Bertha', title: 'the Walrus', role: 'Bruiser', hp: 135, speed: 4.6, r: 0.6, range: 7,
     blurb: 'Pulls people out of position and throws their snowballs back at them.',
-    special: { id: 'hook', name: 'Tusk Hook', windup: 14, cd: 10 * S, proj: 'hook',
+    special: { id: 'hook', name: 'Tusk Hook', windup: 14, cd: 9 * S, proj: 'hook',
       desc: 'Hooks the first enemy and drags them to Bertha. Hooks the big ball too and yanks it towards her.' },
     extra: { id: 'reflect', name: 'Blubber Bounce', windup: 0, cd: 11 * S, time: 90, armor: 0.6,
       desc: 'For 1.5 seconds enemy snowballs bounce off Bertha and fly back, and she takes less damage.' },

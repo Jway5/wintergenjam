@@ -14,7 +14,7 @@ export const RULES = {
   matchTicks: 6 * 60 * S,
   respawnTicks: 8 * S,
   spawnProtect: 2 * S,
-  countdownTicks: 3 * S,
+  countdownTicks: 4 * S,
   goalPauseTicks: 3 * S,
   regenDelay: 5 * S,
   regenPerSec: 3,
@@ -26,7 +26,7 @@ export const RULES = {
 
 export const BALL = {
   r0: 1.3, rMax: 2.0, growPerUnit: 0.008, stuckTicks: 14 * S,
-  pushScale: 1.9, maxSpeed: 11,
+  pushScale: 2.05, maxSpeed: 11,
   frictionSnow: 0.5, frictionIce: 0.15,
   restitution: 0.55,
   crushSpeed: 3.2, crushBase: 6, crushPerSpeed: 3.2, crushCd: 48,
@@ -57,7 +57,7 @@ export class World {
     this.events = [];
     this.nextId = 1;
     this.spawnIdx = [0, 0];
-    this.ball = { x: 0, y: 0, vx: 0, vy: 0, r: BALL.r0, frozenT: 0, lockT: RULES.countdownTicks, active: true, lastPusher: 0, lastTeam: -1, spin: 0, ax: 0, ay: 0, stuckT: 0, stuckHits: 0 };
+    this.ball = { x: 0, y: 0, vx: 0, vy: 0, r: BALL.r0, frozenT: 0, lockT: RULES.countdownTicks, active: true, lastPusher: 0, lastTeam: -1, spin: 0, ax: 0, ay: 0, stuckT: 0, stuckHits: 0, wallT: 0 };
   }
 
   ev(e) { this.events.push(e); }
@@ -138,7 +138,7 @@ export class World {
     const b = this.ball;
     b.x = MAP.ballSpawn.x; b.y = MAP.ballSpawn.y; b.vx = 0; b.vy = 0;
     b.r = BALL.r0; b.frozenT = 0; b.lockT = BALL.lockTicks; b.active = true; b.lastPusher = 0; b.lastTeam = -1;
-    b.ax = b.x; b.ay = b.y; b.stuckT = 0; b.stuckHits = 0;
+    b.ax = b.x; b.ay = b.y; b.stuckT = 0; b.stuckHits = 0; b.wallT = 0;
     this.ev({ e: 'ballspawn', x: b.x, y: b.y });
   }
 
@@ -685,7 +685,7 @@ export class World {
       let h = hitStatic(q.x, q.y, q.r * 0.8);
       if (!h) {
         for (const z of this.zones) {
-          if (z.kind !== 'wall' || z.team === q.team) continue;
+          if (z.kind !== 'wall' || z.team === q.team || z.hp <= 0) continue;
           h = circleBox(q.x, q.y, q.r, z);
           if (h) { z.hp -= q.dmg; break; }
         }
@@ -713,7 +713,7 @@ export class World {
           }
         } else {
           let push = q.push;
-          if (q.kind === 'boulder') push = lerp(def.push, def.pushMax, clamp(q.dist / def.range, 0, 1));
+          if (q.kind === 'boulder') push = lerp(def.push, def.pushMax, clamp(q.dist / def.full, 0, 1));
           this.pushBall(vx * 0.55 + nx * 0.45, vy * 0.55 + ny * 0.45, push, owner);
           if (q.bounces > 0) { this.bounceProj(q, { nx: -nx, ny: -ny, depth: q.r + b.r - d }, def); continue; }
         }
@@ -767,7 +767,7 @@ export class World {
       return true;
     }
     let dmg = q.dmg;
-    if (q.kind === 'boulder') dmg = lerp(def.dmg, def.dmgMax, clamp(q.dist / def.range, 0, 1));
+    if (q.kind === 'boulder') dmg = lerp(def.dmg, def.dmgMax, clamp(q.dist / def.full, 0, 1));
     this.ev({ e: 'hit', x: q.x, y: q.y, k: q.kind, c: q.c, id: t.id });
     this.damage(t, dmg, owner, q.kind);
     const sp = len(q.vx, q.vy) || 1;
@@ -837,7 +837,7 @@ export class World {
   // and double strength in overtime.
   pace() {
     if (this.overtime) return 2;
-    return 1 + 0.1 * (this.matchTicks - this.timeLeft) / (60 * S);
+    return 1 + 0.12 * (this.matchTicks - this.timeLeft) / (60 * S);
   }
 
   updateBall() {
@@ -874,8 +874,9 @@ export class World {
 
     // failsafe: a ball that is being hit but has not really moved for a long time is reset
     if (this.phase === 'play') {
-      if (dist2(b.x, b.y, b.ax, b.ay) > 9) { b.ax = b.x; b.ay = b.y; b.stuckT = 0; b.stuckHits = 0; }
-      else if (++b.stuckT > BALL.stuckTicks && b.stuckHits > 12 && Math.abs(b.x) < HALF_W - 4) {
+      if (dist2(b.x, b.y, b.ax, b.ay) > 9) { b.ax = b.x; b.ay = b.y; b.stuckT = 0; b.stuckHits = 0; b.wallT = 0; }
+      else if (hitStatic(b.x, b.y, b.r + 0.35)) b.wallT++;
+      if (++b.stuckT > BALL.stuckTicks && b.stuckHits > 12 && b.wallT > b.stuckT * 0.6) {
         this.ev({ e: 'ballstuck', x: b.x, y: b.y, r: b.r });
         this.resetBall();
         return;
@@ -919,7 +920,7 @@ export class World {
       let wall = null;
       if (!h) {
         for (const z of this.zones) {
-          if (z.kind !== 'wall') continue;
+          if (z.kind !== 'wall' || z.hp <= 0) continue;
           h = circleBox(b.x, b.y, b.r, z);
           if (h) { wall = z; break; }
         }
@@ -928,7 +929,7 @@ export class World {
       b.x += h.nx * h.depth; b.y += h.ny * h.depth;
       const vn = b.vx * h.nx + b.vy * h.ny;
       if (vn < 0) {
-        if (wall && -vn > 6.5) { wall.hp = 0; b.vx *= 0.6; b.vy *= 0.6; this.ev({ e: 'smash', x: wall.x, y: wall.y }); continue; }
+        if (wall && -vn > 6.5) { wall.hp = 0; b.x -= h.nx * h.depth; b.y -= h.ny * h.depth; b.vx *= 0.6; b.vy *= 0.6; this.ev({ e: 'smash', x: wall.x, y: wall.y }); continue; }
         b.vx -= (1 + BALL.restitution) * vn * h.nx;
         b.vy -= (1 + BALL.restitution) * vn * h.ny;
         if (-vn > 1.5) this.ev({ e: 'ballbounce', x: b.x - h.nx * b.r, y: b.y - h.ny * b.r, p: -vn });

@@ -212,6 +212,22 @@ export class Hud {
       else this.respawn.classList.add('hidden');
       if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hint.classList.add('hidden'); }
     }
+    // arrow at the screen edge when the big snowball is out of view
+    const cam = this.cam, b = w.ball;
+    let show = false;
+    if (cam && b.active && me) {
+      const k = cam.w / window.innerWidth;
+      const sx = cam.X(b._rx ?? b.x) / k, sy = cam.Y(b._ry ?? b.y, b.r) / k, W = window.innerWidth, H = window.innerHeight;
+      if (sx < -10 || sx > W + 10 || sy < -10 || sy > H + 10) {
+        show = true;
+        const m = 54, ang = Math.atan2(sy - H / 2, sx - W / 2);
+        const px = Math.max(m, Math.min(W - m, sx)), py = Math.max(m + 40, Math.min(H - m - 90, sy));
+        this.arrow.style.transform = `translate(${px}px, ${py}px) translate(-50%, -50%)`;
+        this.arrow.firstChild.style.transform = `rotate(${ang}rad)`;
+        this.arrow.className = 'ballarrow' + (b.lastTeam >= 0 ? ' t' + b.lastTeam : '');
+      }
+    }
+    if (!show) this.arrow.className = 'ballarrow hidden';
     this.drawMini(w, me);
     if (this.boardOpen) this.fillBoard(w, meId);
   }

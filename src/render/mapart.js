@@ -248,6 +248,12 @@ export function buildProps() {
     props.push({ kind: b.kind, x: b.x, y: b.y, box: b, sortBias: b.kind === 'fort' ? (b.y < 0 ? -6 : 6) : 0 });
   }
   for (const d of MAP.decor) props.push({ kind: d.kind, x: d.x, y: d.y, team: d.team, decor: true });
+  // goal frames: low walls around each goal pocket (the collision is the arena edge itself)
+  for (const sx of [-1, 1]) {
+    const team = sx < 0 ? 0 : 1;
+    props.push({ kind: 'goalwall', team, x: sx * (HALF_W + GOAL_DEPTH + 0.45), y: 0, box: { x: sx * (HALF_W + GOAL_DEPTH + 0.45), y: 0, hw: 0.45, hh: GOAL_HALF + 0.9, ang: 0 }, back: true });
+    for (const sy of [-1, 1]) props.push({ kind: 'goalwall', team, x: sx * (HALF_W + GOAL_DEPTH / 2 + 0.6), y: sy * (GOAL_HALF + 0.45), box: { x: sx * (HALF_W + GOAL_DEPTH / 2 + 0.6), y: sy * (GOAL_HALF + 0.45), hw: GOAL_DEPTH / 2 - 0.35, hh: 0.45, ang: 0 } });
+  }
   for (const t of forest()) props.push(t);
   for (const pr of props) pr.sortY = pr.y + (pr.sortBias || 0);
   return props;
@@ -396,23 +402,59 @@ export function drawProp(ctx, cam, sprites, pr, time) {
       }
       break;
     }
-    case 'barricade':
-      drawBox3D(ctx, cam, pr.box, 0.9, '#f6fbff', '#cbdcef', '#7f9cc0');
-      break;
-    case 'logs': {
+    case 'barricade': {
       const b = pr.box;
-      drawBox3D(ctx, cam, b, 0.55, '#f2f8ff', '#8a5c3c', '#4f3423');
-      // log ends
+      drawBox3D(ctx, cam, b, 0.8, '#f6fbff', '#cbdcef', '#7f9cc0');
+      // packed snow lumps along the top
       const c = Math.cos(b.ang), s = Math.sin(b.ang);
-      for (const e of [-1, 1]) {
-        const ex = b.x + c * b.hw * e, ey = b.y + s * b.hw * e;
-        if (s * e < -0.05) continue;
-        for (const o of [-0.25, 0.25]) {
-          const X = cam.X(ex - s * o), Y = cam.Y(ey + c * o, 0.28);
-          ctx.fillStyle = '#d9b27c'; ctx.strokeStyle = '#4f3423'; ctx.lineWidth = Math.max(1, u * 0.03);
-          ellipse(ctx, X, Y, u * 0.2, u * 0.22); ctx.fill(); ctx.stroke();
-          ctx.strokeStyle = 'rgba(100,65,40,0.6)'; ellipse(ctx, X, Y, u * 0.1, u * 0.11); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#8aa6c8'; ctx.lineWidth = Math.max(1, u * 0.03);
+      for (let k = -2; k <= 2; k++) {
+        const X = cam.X(b.x - s * k * 0.85), Y = cam.Y(b.y + c * k * 0.85, 0.8);
+        ctx.beginPath(); ctx.ellipse(X, Y - u * 0.14, u * 0.5, u * 0.3, 0, 0, 7); ctx.fill(); ctx.stroke();
+      }
+      break;
+    }
+    case 'goalwall': {
+      const t = TEAM[pr.team];
+      drawBox3D(ctx, cam, pr.box, pr.back ? 1.5 : 1.1, mix('#ffffff', t.light, 0.5), mix('#d6e4f5', t.main, 0.45), t.dark);
+      if (pr.back) {
+        // a net of crossed lines on the side that faces the arena
+        const b = pr.box, inner = b.x < 0 ? b.x + b.hw : b.x - b.hw;
+        ctx.save();
+        ctx.strokeStyle = rgba('#ffffff', 0.65); ctx.lineWidth = Math.max(1, u * 0.035);
+        const yA = -b.hh, yB = b.hh, top = 1.5;
+        ctx.beginPath();
+        for (let k = 0; k <= 10; k++) {
+          const y = yA + (yB - yA) * k / 10;
+          ctx.moveTo(cam.X(inner), cam.Y(y, 0)); ctx.lineTo(cam.X(inner), cam.Y(y, top));
         }
+        ctx.stroke();
+        ctx.restore();
+      }
+      break;
+    }
+    case 'logs': {
+      // three logs: two on the snow, one on top, snow lying on them
+      const b = pr.box;
+      const c = Math.cos(b.ang), s = Math.sin(b.ang);
+      const rad = 0.3;
+      const logs = [[-0.27, rad], [0.27, rad], [0, rad * 2.55]].sort((p, q) => (p[0] * c) - (q[0] * c));
+      // the log further from the viewer first; the top one last
+      logs.sort((p, q) => (p[1] - q[1]) || ((p[0] * c) - (q[0] * c)));
+      ctx.lineCap = 'round';
+      for (const [o, z] of logs) {
+        const ax = b.x - c * b.hw - s * o, ay = b.y - s * b.hw + c * o, bx = b.x + c * b.hw - s * o, by = b.y + s * b.hw + c * o;
+        const X0 = cam.X(ax), Y0 = cam.Y(ay, z), X1 = cam.X(bx), Y1 = cam.Y(by, z);
+        ctx.strokeStyle = '#3f2a1c'; ctx.lineWidth = rad * 2 * u * 0.98; ctx.beginPath(); ctx.moveTo(X0, Y0); ctx.lineTo(X1, Y1); ctx.stroke();
+        ctx.strokeStyle = '#8a5c3c'; ctx.lineWidth = rad * 2 * u * 0.82; ctx.beginPath(); ctx.moveTo(X0, Y0); ctx.lineTo(X1, Y1); ctx.stroke();
+        ctx.strokeStyle = '#a57349'; ctx.lineWidth = rad * 2 * u * 0.3; ctx.beginPath(); ctx.moveTo(X0, Y0 - rad * u * 0.2); ctx.lineTo(X1, Y1 - rad * u * 0.2); ctx.stroke();
+        // snow on top
+        ctx.strokeStyle = '#f6fbff'; ctx.lineWidth = rad * 2 * u * 0.42; ctx.beginPath(); ctx.moveTo(X0 + (X1 - X0) * 0.08, Y0 + (Y1 - Y0) * 0.08 - rad * u * 0.62); ctx.lineTo(X0 + (X1 - X0) * 0.92, Y0 + (Y1 - Y0) * 0.92 - rad * u * 0.62); ctx.stroke();
+        // the cut end that faces the viewer
+        const ex = Y1 > Y0 ? X1 : X0, ey = Y1 > Y0 ? Y1 : Y0;
+        ctx.fillStyle = '#e2bd88'; ctx.strokeStyle = '#3f2a1c'; ctx.lineWidth = Math.max(1, u * 0.035);
+        ellipse(ctx, ex, ey, rad * u * 0.86, rad * u * 0.9); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = 'rgba(110,70,40,0.6)'; ellipse(ctx, ex, ey, rad * u * 0.5, rad * u * 0.52); ctx.stroke(); ellipse(ctx, ex, ey, rad * u * 0.2, rad * u * 0.2); ctx.stroke();
       }
       break;
     }

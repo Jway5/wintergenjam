@@ -297,7 +297,7 @@ class NetClient {
       const sp = MAP.spawns[r.team][0];
       const p = {
         id: r.id, name: r.name, team: r.team, hero, bot: r.bot, x: sp.x, y: sp.y, z: 0, face: r.team ? Math.PI : 0, vx: 0, vy: 0,
-        hp: hero.hp, alive: true, respawnT: 0, charging: false, charge: 0, cast: null, cd: { basic: 0, special: 0, extra: 0 },
+        spawn: sp, hp: hero.hp, alive: true, respawnT: 0, charging: false, charge: 0, cast: null, cd: { basic: 0, special: 0, extra: 0 },
         lastThrow: -999, hitTick: -999, throwC: 0, frozen: false, stunT: 0, slowT: 0, hasteT: 0, invulnT: 0, reflectT: 0, dash: null, leap: null,
         stats: { k: 0, d: 0, a: 0, dmg: 0, heal: 0, push: 0, goals: 0 }, fresh: true,
       };

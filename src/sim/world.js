@@ -943,6 +943,7 @@ export class World {
     if (scorer && scorer.team !== team) scorer = null;
     if (scorer) scorer.stats.goals++;
     b.active = false;
+    this.lastGoalTeam = team;
     this.ev({ e: 'goal', team, by: scorer ? scorer.id : 0, x: b.x, y: b.y, r: b.r, score: [this.score[0], this.score[1]] });
     if (this.score[team] >= this.goalsToWin || this.overtime) { this.finish(team); return; }
     this.phase = 'goal';

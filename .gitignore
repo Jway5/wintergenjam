@@ -1,2 +1,4 @@
 # local downloads
 *.zip
+.shots/
+node_modules/

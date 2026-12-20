@@ -1,0 +1,527 @@
+// Draws one frame of a world (or a world-like object rebuilt from network snapshots).
+
+import { Camera, YS, ZS, TEAM, mix, rgba, ellipse } from './view.js';
+import { buildGround, Decals, buildProps, Sprites, drawProp, drawGround, drawLanternLight, drawBox3D } from './mapart.js';
+import { drawHero, drawSnowman, star, flake } from './puppet.js';
+import { Fx, Snowfall } from './fx.js';
+import { HALF_W, HALF_H, GOAL_DEPTH, MAP } from '../sim/map.js';
+import { BASIC, PROJ } from '../sim/heroes.js';
+import { lerp, clamp, len } from '../sim/geom.js';
+
+const TPS = 60;
+
+export class Renderer {
+  constructor(canvas) {
+    this.cv = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.cam = new Camera();
+    this.fx = new Fx();
+    this.snow = new Snowfall();
+    this.ground = buildGround();
+    this.decals = new Decals();
+    this.props = buildProps();
+    this.sprites = new Sprites();
+    this.anim = new Map();
+    this.time = 0;
+    this.debug = false;
+    this.ballTrack = null;
+    this.items = [];
+    this.resize();
+  }
+
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(320, Math.round(this.cv.clientWidth * dpr)), h = Math.max(240, Math.round(this.cv.clientHeight * dpr));
+    if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
+    this.cam.resize(w, h);
+    this.dpr = dpr;
+  }
+
+  reset() { this.fx.clear(); this.decals.clear(); this.anim.clear(); this.ballTrack = null; this.cam.x = 0; this.cam.y = 0; }
+
+  // interpolated render position
+  ip(o, alpha) {
+    if (o._px === undefined || Math.abs(o.x - o._px) > 3 || Math.abs(o.y - o._py) > 3) { o._rx = o.x; o._ry = o.y; }
+    else { o._rx = o._px + (o.x - o._px) * alpha; o._ry = o._py + (o.y - o._py) * alpha; }
+  }
+
+  draw(world, meId, alpha, dt, mouse) {
+    const ctx = this.ctx, cam = this.cam, fx = this.fx;
+    this.time += dt;
+    const time = this.time;
+    const me = world.byId.get(meId);
+
+    for (const p of world.players) this.ip(p, alpha);
+    for (const q of world.projectiles) this.ip(q, alpha);
+    const ball = world.ball;
+    this.ip(ball, alpha);
+
+    // ---- camera
+    let tx = 0, ty = 0;
+    if (me) {
+      tx = me._rx; ty = me._ry;
+      if (me.alive && mouse) { tx += (mouse.wx - me._rx) * 0.14; ty += (mouse.wy - me._ry) * 0.14; }
+    } else if (ball.active) { tx = ball._rx * 0.8; ty = ball._ry * 0.6; }
+    const viewW = cam.w / cam.scale, viewH = cam.h / (cam.scale * YS);
+    const maxX = Math.max(0, HALF_W + GOAL_DEPTH + 2.5 - viewW / 2), maxY = Math.max(0, HALF_H + 2.6 - viewH / 2);
+    tx = clamp(tx, -maxX, maxX); ty = clamp(ty + 0.6, -maxY - 0.6, maxY + 1.2);
+    const k = 1 - Math.exp(-7 * dt);
+    cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
+    cam.update(dt, time);
+
+    fx.update(dt);
+    this.decals.update(dt);
+    this.animate(world, dt);
+
+    // ---- ground
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#7f9fc2'; ctx.fillRect(0, 0, cam.w, cam.h);
+    drawGround(ctx, cam, this.ground, this.decals);
+    drawLanternLight(ctx, cam, time);
+    this.drawGroundMarks(world, me, time, mouse);
+    fx.drawRings(ctx, cam);
+
+    // ---- depth-sorted things
+    const items = this.items;
+    items.length = 0;
+    const x0 = cam.worldX(-200), x1 = cam.worldX(cam.w + 200), y0 = cam.worldY(-80), y1 = cam.worldY(cam.h + 420);
+    for (const pr of this.props) { if (pr.x < x0 || pr.x > x1 || pr.y < y0 || pr.y > y1) continue; items.push({ y: pr.sortY, t: 0, o: pr }); }
+    for (const p of world.players) items.push({ y: p._ry, t: 1, o: p });
+    for (const q of world.projectiles) items.push({ y: q._ry, t: 2, o: q });
+    if (ball.active) items.push({ y: ball._ry, t: 3, o: ball });
+    for (const z of world.zones) items.push({ y: z.y, t: 4, o: z });
+    for (const pk of world.pickups) items.push({ y: pk.y, t: 5, o: pk });
+    items.sort((a, b) => a.y - b.y);
+    for (const it of items) {
+      switch (it.t) {
+        case 0: drawProp(ctx, cam, this.sprites, it.o, time); break;
+        case 1: this.drawPlayer(world, it.o, me, time); break;
+        case 2: this.drawProj(world, it.o, time); break;
+        case 3: this.drawBall(world, it.o, time); break;
+        case 4: this.drawZone(it.o, time); break;
+        case 5: this.drawPickup(it.o, time); break;
+      }
+    }
+
+    fx.drawParts(ctx, cam);
+    this.drawBars(world, me);
+    fx.drawTexts(ctx, cam);
+    if (this.debug) this.drawDebug(world);
+
+    // ---- atmosphere
+    this.snow.draw(ctx, cam, time, cam.x, cam.y);
+    const vg = ctx.createRadialGradient(cam.w / 2, cam.h / 2, cam.h * 0.45, cam.w / 2, cam.h / 2, cam.h * 0.95);
+    vg.addColorStop(0, 'rgba(20,40,90,0)'); vg.addColorStop(1, 'rgba(14,28,70,0.42)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, cam.w, cam.h);
+    if (me && me.alive && me.frozen) { ctx.fillStyle = 'rgba(150,210,255,0.18)'; ctx.fillRect(0, 0, cam.w, cam.h); }
+    if (me && !me.alive) { ctx.fillStyle = 'rgba(20,35,70,0.16)'; ctx.fillRect(0, 0, cam.w, cam.h); }
+    this.drawReticle(me, mouse);
+  }
+
+  // walk cycles, footprints, ball track
+  animate(world, dt) {
+    for (const p of world.players) {
+      let a = this.anim.get(p.id);
+      if (!a) { a = { walk: 0, step: 0, lx: p.x, ly: p.y }; this.anim.set(p.id, a); }
+      const sp = len(p.vx, p.vy);
+      if (p.alive && sp > 0.6 && !p.leap && !p.frozen) {
+        a.walk += sp * dt * 3.3;
+        const st = Math.floor(a.walk / Math.PI);
+        if (st !== a.step) {
+          a.step = st;
+          const ang = Math.atan2(p.vy, p.vx), side = st % 2 ? 1 : -1;
+          this.decals.foot(p._rx - Math.sin(ang) * 0.18 * side, p._ry + Math.cos(ang) * 0.18 * side, ang, p.hero.r);
+        }
+      }
+      if (p.dash && p.alive) { this.decals.track(a.lx, a.ly, p._rx, p._ry, p.hero.r * 0.9); if (Math.random() < 0.6) this.fx.spray(p._rx, p._ry, 0.1, Math.atan2(-p.dash.dy, -p.dash.dx), 1.2, 1, 4, 0.16); }
+      a.lx = p._rx; a.ly = p._ry;
+    }
+    const b = world.ball;
+    if (b.active) {
+      if (!this.ballTrack) this.ballTrack = { x: b._rx, y: b._ry };
+      const t = this.ballTrack;
+      const d = len(b._rx - t.x, b._ry - t.y);
+      if (d > 4) { t.x = b._rx; t.y = b._ry; }
+      else if (d > 0.25) {
+        this.decals.track(t.x, t.y, b._rx, b._ry, b.r);
+        const sp = len(b.vx, b.vy);
+        if (sp > 2.5) this.fx.spray(b._rx - b.vx / sp * b.r * 0.6, b._ry - b.vy / sp * b.r * 0.6, 0.1, Math.atan2(-b.vy, -b.vx), 2.2, 1 + (sp > 6 ? 1 : 0), sp * 0.5, 0.2);
+        t.x = b._rx; t.y = b._ry;
+      }
+    } else this.ballTrack = null;
+  }
+
+  // ------------------------------------------------------------------ ground marks
+
+  drawGroundMarks(world, me, time, mouse) {
+    const ctx = this.ctx, cam = this.cam;
+    // heal zones
+    for (const z of world.zones) {
+      if (z.kind !== 'fire') continue;
+      const x = cam.X(z.x), y = cam.Y(z.y), r = z.r * cam.scale;
+      const fade = Math.min(1, z.life / 30);
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(255,190,90,${0.4 * fade})`); g.addColorStop(0.7, `rgba(255,170,80,${0.16 * fade})`); g.addColorStop(1, 'rgba(255,170,80,0)');
+      ctx.save(); ctx.translate(x, y); ctx.scale(1, YS); ctx.translate(-x, -y);
+      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.restore();
+      ctx.strokeStyle = rgba(TEAM[z.team].main, 0.75 * fade); ctx.lineWidth = Math.max(2, cam.scale * 0.06);
+      ctx.setLineDash([cam.scale * 0.35, cam.scale * 0.25]); ctx.lineDashOffset = -time * cam.scale * 0.6;
+      ellipse(ctx, x, y, r, r * YS); ctx.stroke(); ctx.setLineDash([]);
+    }
+    // pickups: pad
+    for (const pk of world.pickups) {
+      const x = cam.X(pk.x), y = cam.Y(pk.y), r = cam.scale * 1.0;
+      ctx.fillStyle = 'rgba(190,120,70,0.14)'; ellipse(ctx, x, y, r, r * YS); ctx.fill();
+      ctx.strokeStyle = 'rgba(160,100,60,0.5)'; ctx.lineWidth = Math.max(1.5, cam.scale * 0.04);
+      ellipse(ctx, x, y, r, r * YS); ctx.stroke();
+      if (pk.t > 0) {
+        const f = 1 - pk.t / (20 * TPS);
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = Math.max(2, cam.scale * 0.07);
+        ctx.beginPath(); ctx.ellipse(x, y, r, r * YS, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(f, 0, 1)); ctx.stroke();
+      }
+    }
+    // telegraphs
+    for (const p of world.players) {
+      if (!p.alive) continue;
+      const tc = TEAM[p.team];
+      if (p.cast && p.cast.T > 0) {
+        const u = 1 - p.cast.t / p.cast.T;
+        const x = cam.X(p._rx), y = cam.Y(p._ry);
+        if (p.cast.id === 'slam') {
+          const r = p.hero.extra.radius * cam.scale;
+          ctx.fillStyle = rgba(tc.main, 0.14); ellipse(ctx, x, y, r, r * YS); ctx.fill();
+          ctx.fillStyle = rgba(tc.main, 0.3); ellipse(ctx, x, y, r * u, r * u * YS); ctx.fill();
+          ctx.strokeStyle = rgba(tc.main, 0.9); ctx.lineWidth = Math.max(2, cam.scale * 0.07); ellipse(ctx, x, y, r, r * YS); ctx.stroke();
+        } else if (p.cast.id === 'icicle' || p.cast.id === 'boulder' || p.cast.id === 'hook' || p.cast.id === 'freeze') {
+          const d = PROJ[p.hero.special.proj], rng = Math.min(d.range, 16) * cam.scale;
+          const fxv = Math.cos(p.face), fyv = Math.sin(p.face) * YS;
+          ctx.strokeStyle = rgba(tc.main, 0.2 + 0.4 * u); ctx.lineWidth = Math.max(2, d.r * 2 * cam.scale * (p.cast.id === 'icicle' ? 0.6 : 0.9)); ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(x + fxv * cam.scale * 0.6, y + fyv * cam.scale * 0.6); ctx.lineTo(x + fxv * rng, y + fyv * rng); ctx.stroke();
+        } else if (p.cast.id === 'gale') {
+          const def = p.hero.extra, r = def.range * cam.scale;
+          ctx.fillStyle = rgba(tc.main, 0.12 + 0.2 * u);
+          ctx.save(); ctx.translate(x, y); ctx.scale(1, YS);
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, p.face - def.half, p.face + def.half); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+      }
+      if (p.leap) {
+        const x = cam.X(p.leap.x1), y = cam.Y(p.leap.y1), r = p.hero.extra.radius * cam.scale;
+        ctx.strokeStyle = rgba(tc.main, 0.9); ctx.lineWidth = Math.max(2, cam.scale * 0.06);
+        ctx.fillStyle = rgba(tc.main, 0.16); ellipse(ctx, x, y, r, r * YS); ctx.fill(); ctx.stroke();
+      }
+    }
+    for (const q of world.projectiles) {
+      if (!q.lob) continue;
+      const d = PROJ[q.kind], tc = TEAM[q.team];
+      const x = cam.X(q.lob.x1), y = cam.Y(q.lob.y1), r = d.aoe * cam.scale, u = q.lob.t / q.lob.T;
+      ctx.fillStyle = rgba(tc.main, 0.13); ellipse(ctx, x, y, r, r * YS); ctx.fill();
+      ctx.fillStyle = rgba(tc.main, 0.28); ellipse(ctx, x, y, r * u, r * u * YS); ctx.fill();
+      ctx.strokeStyle = rgba(tc.main, 0.95); ctx.lineWidth = Math.max(2, cam.scale * 0.07);
+      ctx.setLineDash([cam.scale * 0.4, cam.scale * 0.2]); ctx.lineDashOffset = time * cam.scale;
+      ellipse(ctx, x, y, r, r * YS); ctx.stroke(); ctx.setLineDash([]);
+    }
+    // my own aim line while packing a snowball
+    if (me && me.alive && me.charging && mouse) {
+      const c = clamp(me.charge / BASIC.chargeMax, 0, 1);
+      const range = lerp(BASIC.range[0], BASIC.range[1], c), rad = lerp(BASIC.r[0], BASIC.r[1], c);
+      const ang = Math.atan2(mouse.wy - me._ry, mouse.wx - me._rx);
+      const x = cam.X(me._rx), y = cam.Y(me._ry);
+      const ex = cam.X(me._rx + Math.cos(ang) * range), ey = cam.Y(me._ry + Math.sin(ang) * range);
+      const full = c >= 1;
+      ctx.strokeStyle = full ? `rgba(255,225,120,${0.5 + Math.sin(time * 18) * 0.15})` : `rgba(255,255,255,${0.22 + c * 0.25})`;
+      ctx.lineWidth = rad * 2 * cam.scale * 0.8; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x + Math.cos(ang) * cam.scale * 0.7, y + Math.sin(ang) * cam.scale * 0.7 * YS); ctx.lineTo(ex, ey); ctx.stroke();
+    }
+    // goal light: flashing goal floor during the celebration
+    if (world.phase === 'goal' || world.phase === 'over') {
+      const t = world.lastGoalTeam;
+      if (t === 0 || t === 1) {
+        const sx = t === 0 ? 1 : -1; // scoring team t scores in the other side's goal
+        ctx.fillStyle = rgba(TEAM[t].main, 0.25 + 0.2 * Math.sin(time * 14));
+        const xa = cam.X(sx * HALF_W), xb = cam.X(sx * (HALF_W + GOAL_DEPTH));
+        ctx.fillRect(Math.min(xa, xb), cam.Y(-4.6), Math.abs(xb - xa), cam.Y(4.6) - cam.Y(-4.6));
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ players
+
+  drawPlayer(world, p, me, time) {
+    const cam = this.cam, ctx = this.ctx;
+    const an = this.anim.get(p.id) || { walk: 0 };
+    if (!p.alive) {
+      const sec = p.respawnT / TPS;
+      drawSnowman(ctx, cam, p, p._rx, p._ry, time, me && p.id === me.id ? 0 : sec);
+      return;
+    }
+    const tick = world.tick;
+    const a = {
+      x: p._rx, y: p._ry, z: p.z || 0, face: p.face, speed: len(p.vx, p.vy), walk: an.walk,
+      me: !!me && p.id === me.id,
+      flash: Math.max(0, 1 - (tick - p.hitTick) / 7),
+      hitAge: tick - p.hitTick,
+      throwAge: tick - p.lastThrow,
+      frozen: p.frozen, slide: !!p.dash,
+      charging: p.charging, charge: clamp(p.charge / BASIC.chargeMax, 0, 1),
+      windup: p.cast && p.cast.T > 0 ? 1 - p.cast.t / p.cast.T : -1,
+      castBall: p.cast ? (p.cast.ab !== 'extra') : false,
+      both: p.cast ? (p.cast.id === 'slam' || p.cast.id === 'gale' || p.cast.id === 'wall' || p.cast.id === 'campfire') : false,
+      reflect: p.reflectT > 0, invuln: p.invulnT > 0, haste: p.hasteT > 0, slow: p.slowT > 0,
+      alpha: p.invulnT > 0 ? 0.75 : 1,
+    };
+    const top = drawHero(ctx, cam, p, a, time);
+    p._top = top;
+  }
+
+  drawBars(world, me) {
+    const ctx = this.ctx, cam = this.cam;
+    ctx.textAlign = 'center';
+    for (const p of world.players) {
+      if (!p.alive) continue;
+      const U = cam.scale * p.hero.r * 2;
+      const x = cam.X(p._rx), y = (p._top ?? cam.Y(p._ry) - U * 1.9) - U * 0.16;
+      const w = cam.scale * 1.25, h = Math.max(5, cam.scale * 0.15);
+      const isMe = me && p.id === me.id, ally = me && p.team === me.team;
+      const f = clamp(p.hp / p.hero.hp, 0, 1);
+      ctx.fillStyle = 'rgba(14,24,48,0.82)';
+      ctx.beginPath(); ctx.roundRect(x - w / 2 - 2, y - h - 2, w + 4, h + 4, 4); ctx.fill();
+      ctx.fillStyle = isMe ? '#7dff9b' : ally ? TEAM[p.team].main : mix(TEAM[p.team].main, '#ff3b3b', me ? 0.35 : 0);
+      ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w * f, h, 3); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fillRect(x - w / 2, y - h, w * f, h * 0.4);
+      // 25-warmth ticks
+      ctx.fillStyle = 'rgba(14,24,48,0.55)';
+      for (let v = 25; v < p.hero.hp; v += 25) ctx.fillRect(x - w / 2 + w * v / p.hero.hp - 0.75, y - h, 1.5, h);
+      const px = Math.max(10, Math.round(cam.scale * 0.27));
+      ctx.font = `700 ${px}px "Trebuchet MS", system-ui, sans-serif`;
+      ctx.lineWidth = Math.max(2.5, px * 0.24); ctx.strokeStyle = 'rgba(14,24,48,0.85)'; ctx.lineJoin = 'round';
+      ctx.strokeText(p.name, x, y - h - px * 0.42); ctx.fillStyle = isMe ? '#ffffff' : TEAM[p.team].light; ctx.fillText(p.name, x, y - h - px * 0.42);
+      // packing bar
+      if (p.charging) {
+        const c = clamp(p.charge / BASIC.chargeMax, 0, 1);
+        ctx.fillStyle = 'rgba(14,24,48,0.8)'; ctx.fillRect(x - w / 2 - 1, y + 2, w + 2, h * 0.7 + 2);
+        ctx.fillStyle = c >= 1 ? '#ffd95e' : '#ffffff'; ctx.fillRect(x - w / 2, y + 3, w * c, h * 0.7);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ projectiles
+
+  drawProj(world, q, time) {
+    const ctx = this.ctx, cam = this.cam, u = cam.scale;
+    const x = cam.X(q._rx), gy = cam.Y(q._ry), y = cam.Y(q._ry, q.z);
+    const r = q.r * u;
+    const tc = TEAM[q.team];
+    const sp = len(q.vx, q.vy) || 1, dx = q.vx / sp, dy = q.vy / sp;
+    // shadow
+    ctx.fillStyle = 'rgba(30,55,105,0.25)'; ellipse(ctx, x, gy, r * 0.9, r * 0.9 * YS); ctx.fill();
+    const ring = () => { ctx.strokeStyle = tc.main; ctx.lineWidth = Math.max(1.5, u * 0.05); };
+    switch (q.kind) {
+      case 'snow': case 'pellet': {
+        if (Math.random() < 0.5) this.fx.add('puff', q._rx - dx * q.r, q._ry - dy * q.r, q.z, 0, 0, 0.3, 0.22, q.r * 0.5, '#ffffff', 0);
+        const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+        g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#bfd6f2');
+        ctx.fillStyle = g; ellipse(ctx, x, y, r, r); ctx.fill(); ring(); ctx.stroke();
+        break;
+      }
+      case 'skipper': {
+        ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.6);
+        ctx.fillStyle = '#c9f1ff'; ctx.beginPath(); ctx.arc(0, 0, r * 1.25, 0, 7); ctx.fill(); ring(); ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(1.5, u * 0.04);
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.7, time * 20, time * 20 + 2.2); ctx.stroke();
+        ctx.restore();
+        if (Math.random() < 0.4) this.fx.add('spark', q._rx, q._ry, q.z, 0, 0, 0, 0.2, 0.09, '#d6f4ff', 0);
+        break;
+      }
+      case 'boulder': {
+        const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.9, r * 0.1, x, y - r * 0.5, r * 1.1);
+        g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#a9c4e6');
+        ctx.fillStyle = g; ellipse(ctx, x, y - r * 0.35, r, r); ctx.fill(); ring(); ctx.lineWidth = Math.max(2, u * 0.07); ctx.stroke();
+        ctx.save(); ellipse(ctx, x, y - r * 0.35, r * 0.96, r * 0.96); ctx.clip();
+        ctx.strokeStyle = 'rgba(120,160,210,0.6)'; ctx.lineWidth = Math.max(1.5, u * 0.05);
+        const ph = q.dist / Math.max(0.3, q.r);
+        for (let i = 0; i < 3; i++) { const o = ((ph / 6.28 + i / 3) % 1) * 2 - 1; ctx.beginPath(); ctx.ellipse(x + dx * o * r, y - r * 0.35 + dy * o * r * 0.7, r * 0.2 + Math.abs(dy) * r * 0.8, r * 0.2 + Math.abs(dx) * r * 0.8, 0, 0, 7); ctx.stroke(); }
+        ctx.restore();
+        this.fx.spray(q._rx - dx * q.r, q._ry - dy * q.r, 0.1, Math.atan2(-dy, -dx), 1.6, 1, 3, 0.16);
+        break;
+      }
+      case 'icicle': {
+        const ang = Math.atan2(dy * YS, dx);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+        ctx.fillStyle = '#dff6ff'; ctx.strokeStyle = tc.main; ctx.lineWidth = Math.max(1.5, u * 0.045); ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(u * 0.7, 0); ctx.lineTo(-u * 0.5, -u * 0.13); ctx.lineTo(-u * 0.3, 0); ctx.lineTo(-u * 0.5, u * 0.13); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(u * 0.6, 0); ctx.lineTo(-u * 0.3, -u * 0.05); ctx.lineTo(-u * 0.2, 0); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        this.fx.add('spark', q._rx - dx * 0.5, q._ry - dy * 0.5, q.z, 0, 0, 0, 0.22, 0.07, '#e6f8ff', 0);
+        break;
+      }
+      case 'freeze': {
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.6);
+        g.addColorStop(0, 'rgba(160,225,255,0.8)'); g.addColorStop(1, 'rgba(120,200,255,0)');
+        ctx.fillStyle = g; ctx.fillRect(x - r * 3, y - r * 3, r * 6, r * 6);
+        ctx.restore();
+        ctx.fillStyle = '#cfeeff'; ellipse(ctx, x, y, r, r); ctx.fill(); ring(); ctx.stroke();
+        ctx.fillStyle = '#ffffff'; flake(ctx, x, y, r * 0.75);
+        if (Math.random() < 0.6) this.fx.add('spark', q._rx, q._ry, q.z, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, 0.5, 0.3, 0.08, '#bfeaff', 0);
+        break;
+      }
+      case 'jingle': {
+        ctx.fillStyle = '#ffd95e'; ellipse(ctx, x, y, r, r); ctx.fill(); ring(); ctx.stroke();
+        ctx.fillStyle = '#fff6c9'; ellipse(ctx, x - r * 0.3, y - r * 0.3, r * 0.35, r * 0.35); ctx.fill();
+        ctx.fillStyle = '#b8862b'; ctx.fillRect(x - r * 0.7, y + r * 0.1, r * 1.4, r * 0.18);
+        if (Math.random() < 0.5) this.fx.add('spark', q._rx, q._ry, q.z, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, 1, 0.35, 0.08, '#ffe58a', 0);
+        break;
+      }
+      case 'bomb': {
+        const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r * 1.4);
+        g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#8fb4e3');
+        ctx.fillStyle = g; ellipse(ctx, x, y, r * 1.4, r * 1.4); ctx.fill(); ring(); ctx.lineWidth = Math.max(2, u * 0.06); ctx.stroke();
+        if (Math.random() < 0.7) this.fx.add('puff', q._rx, q._ry, q.z, 0, 0, 0, 0.3, 0.14, '#ffffff', 0);
+        break;
+      }
+      case 'hook': {
+        const owner = world.byId.get(q.owner);
+        if (owner && owner.alive) {
+          ctx.strokeStyle = '#6b4a35'; ctx.lineWidth = Math.max(2, u * 0.07); ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(cam.X(owner._rx), cam.Y(owner._ry, 0.9)); ctx.lineTo(x, y); ctx.stroke();
+          ctx.strokeStyle = '#c9a27d'; ctx.lineWidth = Math.max(1, u * 0.03); ctx.setLineDash([u * 0.12, u * 0.12]);
+          ctx.beginPath(); ctx.moveTo(cam.X(owner._rx), cam.Y(owner._ry, 0.9)); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+        }
+        ctx.fillStyle = '#fffbe8'; ctx.strokeStyle = tc.main; ctx.lineWidth = Math.max(1.5, u * 0.05);
+        const ang = Math.atan2(dy * YS, dx);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+        ctx.beginPath(); ctx.moveTo(r * 1.6, 0); ctx.quadraticCurveTo(r * 0.2, -r * 1.5, -r * 1.0, -r * 0.9); ctx.quadraticCurveTo(0, -r * 0.4, -r * 0.2, 0); ctx.quadraticCurveTo(0, r * 0.4, -r * 1.0, r * 0.9); ctx.quadraticCurveTo(r * 0.2, r * 1.5, r * 1.6, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+        break;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ the big ball
+
+  drawBall(world, b, time) {
+    const ctx = this.ctx, cam = this.cam, u = cam.scale;
+    const x = cam.X(b._rx), gy = cam.Y(b._ry), r = b.r * u, y = gy - r * 0.86;
+    ctx.fillStyle = 'rgba(30,55,105,0.3)'; ellipse(ctx, x + r * 0.12, gy + r * 0.04, r * 1.05, r * 1.05 * YS * 0.8); ctx.fill();
+    if (b.lastTeam >= 0) {
+      ctx.strokeStyle = rgba(TEAM[b.lastTeam].main, 0.8); ctx.lineWidth = Math.max(2, u * 0.09);
+      ellipse(ctx, x, gy, r * 1.12, r * 1.12 * YS * 0.85); ctx.stroke();
+    }
+    const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.45, r * 0.1, x, y, r * 1.05);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#e4eefb'); g.addColorStop(1, '#a3bfe2');
+    ctx.fillStyle = g; ellipse(ctx, x, y, r, r); ctx.fill();
+    // rolling surface: lumps that travel across the disc with the distance rolled
+    ctx.save(); ellipse(ctx, x, y, r * 0.985, r * 0.985); ctx.clip();
+    const px = b._rx / (b.r * 1.6), py = b._ry / (b.r * 1.6);
+    for (let i = 0; i < 12; i++) {
+      const su = (((i * 0.377 + px) % 2) + 2) % 2 - 1, sv = (((i * 0.611 + py) % 2) + 2) % 2 - 1;
+      const cu = Math.cos(su * Math.PI / 2), cv = Math.cos(sv * Math.PI / 2);
+      const lx = x + Math.sin(su * Math.PI / 2) * r, ly = y + Math.sin(sv * Math.PI / 2) * r;
+      ctx.fillStyle = i % 3 ? 'rgba(130,165,215,0.32)' : 'rgba(255,255,255,0.75)';
+      ellipse(ctx, lx, ly, r * (0.16 + (i % 4) * 0.05) * cu + 0.5, r * (0.13 + (i % 3) * 0.05) * cv + 0.5); ctx.fill();
+    }
+    // shadow side
+    const sh = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.5, x, y, r * 1.05);
+    sh.addColorStop(0, 'rgba(60,100,170,0)'); sh.addColorStop(1, 'rgba(60,100,170,0.38)');
+    ctx.fillStyle = sh; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.restore();
+    ctx.strokeStyle = '#5f7fa8'; ctx.lineWidth = Math.max(2, u * 0.06); ellipse(ctx, x, y, r, r); ctx.stroke();
+    if (b.frozenT > 0) {
+      ctx.fillStyle = 'rgba(120,200,255,0.42)'; ellipse(ctx, x, y, r * 1.04, r * 1.04); ctx.fill();
+      ctx.strokeStyle = 'rgba(235,250,255,0.95)'; ctx.lineWidth = Math.max(2, u * 0.07); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; flake(ctx, x, y, r * 0.5);
+      ctx.fillStyle = '#eaf8ff';
+      for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.3; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85); ctx.lineTo(x + Math.cos(a + 0.12) * r * 1.22, y + Math.sin(a + 0.12) * r * 1.22); ctx.lineTo(x + Math.cos(a + 0.26) * r * 0.85, y + Math.sin(a + 0.26) * r * 0.85); ctx.closePath(); ctx.fill(); }
+    }
+    if (b.lockT > 0 && world.phase === 'play') {
+      const f = b.lockT / 120;
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = Math.max(3, u * 0.1);
+      ctx.beginPath(); ctx.arc(x, y, r * 1.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke();
+    }
+    void time;
+  }
+
+  // ------------------------------------------------------------------ zones and pickups
+
+  drawZone(z, time) {
+    const ctx = this.ctx, cam = this.cam, u = cam.scale;
+    if (z.kind === 'wall') {
+      const grow = Math.min(1, (z.maxLife - z.life) / 8), fade = Math.min(1, z.life / 20);
+      const hurt = z.hp < 25;
+      drawBox3D(ctx, cam, z, 1.25 * grow, mix('#ffffff', TEAM[z.team].light, 0.35), hurt ? '#b9c9de' : mix('#d6e4f5', TEAM[z.team].main, 0.18), TEAM[z.team].dark, fade);
+    } else if (z.kind === 'fire') {
+      const x = cam.X(z.x), y = cam.Y(z.y);
+      ctx.strokeStyle = '#4f3423'; ctx.lineWidth = Math.max(3, u * 0.16); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x - u * 0.36, y + u * 0.05); ctx.lineTo(x + u * 0.36, y - u * 0.1); ctx.moveTo(x - u * 0.34, y - u * 0.1); ctx.lineTo(x + u * 0.34, y + u * 0.06); ctx.stroke();
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const fl = 0.9 + Math.sin(time * 17) * 0.1;
+      const g = ctx.createRadialGradient(x, y - u * 0.3, 0, x, y - u * 0.3, u * 2.2 * fl);
+      g.addColorStop(0, 'rgba(255,200,110,0.55)'); g.addColorStop(1, 'rgba(255,140,60,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - u * 2.3, y - u * 2.6, u * 4.6, u * 4.6);
+      ctx.restore();
+      for (let i = 0; i < 3; i++) {
+        const w = Math.sin(time * 11 + i * 2) * u * 0.05, hgt = u * (0.75 - i * 0.2) * fl;
+        ctx.fillStyle = ['#ff8a2a', '#ffc23d', '#fff1b8'][i];
+        ctx.beginPath(); ctx.moveTo(x - u * (0.26 - i * 0.07), y - u * 0.02); ctx.quadraticCurveTo(x - u * 0.2 + w, y - hgt * 0.6, x + w, y - hgt); ctx.quadraticCurveTo(x + u * 0.2 + w, y - hgt * 0.6, x + u * (0.26 - i * 0.07), y - u * 0.02); ctx.closePath(); ctx.fill();
+      }
+      if (Math.random() < 0.25) this.fx.add('spark', z.x + (Math.random() - 0.5) * 0.4, z.y, 0.6, (Math.random() - 0.5), (Math.random() - 0.5), 2.2, 0.7, 0.07, '#ffcf6b', -1);
+    }
+  }
+
+  drawPickup(pk, time) {
+    if (pk.t > 0) return;
+    const ctx = this.ctx, cam = this.cam, u = cam.scale;
+    const bobv = Math.sin(time * 3 + pk.x) * 0.08;
+    const x = cam.X(pk.x), y = cam.Y(pk.y, 0.5 + bobv);
+    ctx.fillStyle = 'rgba(30,55,105,0.22)'; ellipse(ctx, x, cam.Y(pk.y), u * 0.4, u * 0.4 * YS); ctx.fill();
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(x, y, 0, x, y, u * 1.2);
+    g.addColorStop(0, 'rgba(255,200,120,0.4)'); g.addColorStop(1, 'rgba(255,200,120,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - u * 1.2, y - u * 1.2, u * 2.4, u * 2.4); ctx.restore();
+    ctx.lineWidth = Math.max(1.5, u * 0.05); ctx.strokeStyle = '#1d2a44'; ctx.lineJoin = 'round';
+    // handle
+    ctx.beginPath(); ctx.arc(x + u * 0.36, y, u * 0.17, -1.2, 1.2); ctx.lineWidth = Math.max(3, u * 0.12); ctx.stroke();
+    ctx.strokeStyle = '#ff5a4d'; ctx.lineWidth = Math.max(1.5, u * 0.06); ctx.stroke();
+    ctx.lineWidth = Math.max(1.5, u * 0.05); ctx.strokeStyle = '#1d2a44';
+    // mug
+    ctx.fillStyle = '#ff5a4d';
+    ctx.beginPath(); ctx.moveTo(x - u * 0.34, y - u * 0.28); ctx.lineTo(x + u * 0.34, y - u * 0.28); ctx.lineTo(x + u * 0.28, y + u * 0.3); ctx.quadraticCurveTo(x, y + u * 0.4, x - u * 0.28, y + u * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(x - u * 0.3, y - u * 0.05, u * 0.6, u * 0.1);
+    ctx.fillStyle = '#6b3f26'; ellipse(ctx, x, y - u * 0.28, u * 0.34, u * 0.12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ellipse(ctx, x - u * 0.08, y - u * 0.3, u * 0.1, u * 0.05); ctx.fill(); ellipse(ctx, x + u * 0.1, y - u * 0.27, u * 0.08, u * 0.04); ctx.fill();
+    if (Math.random() < 0.12) this.fx.add('steam', pk.x + (Math.random() - 0.5) * 0.3, pk.y, 1.0, 0, 0, 0.9, 0.9, 0.12, '#ffffff', -0.2);
+  }
+
+  // ------------------------------------------------------------------ overlays
+
+  drawReticle(me, mouse) {
+    if (!mouse || !mouse.inside) return;
+    const ctx = this.ctx, x = mouse.sx, y = mouse.sy, r = Math.max(9, this.cam.scale * 0.2);
+    ctx.lineWidth = Math.max(2, r * 0.3); ctx.strokeStyle = 'rgba(14,24,48,0.75)';
+    const cross = () => { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.moveTo(x - r * 1.7, y); ctx.lineTo(x - r * 0.5, y); ctx.moveTo(x + r * 0.5, y); ctx.lineTo(x + r * 1.7, y); ctx.moveTo(x, y - r * 1.7); ctx.lineTo(x, y - r * 0.5); ctx.moveTo(x, y + r * 0.5); ctx.lineTo(x, y + r * 1.7); ctx.stroke(); };
+    cross();
+    ctx.lineWidth = Math.max(1.2, r * 0.14); ctx.strokeStyle = me && me.charging && me.charge >= BASIC.chargeMax ? '#ffd95e' : '#ffffff';
+    cross();
+  }
+
+  drawDebug(world) {
+    const ctx = this.ctx, cam = this.cam;
+    ctx.lineWidth = 1.5;
+    const circ = (x, y, r, col) => { ctx.strokeStyle = col; ellipse(ctx, cam.X(x), cam.Y(y), r * cam.scale, r * cam.scale * YS); ctx.stroke(); };
+    for (const c of MAP.circles) circ(c.x, c.y, c.r, '#ff00ff');
+    for (const b of MAP.boxes) {
+      const c = Math.cos(b.ang), s = Math.sin(b.ang);
+      ctx.strokeStyle = '#ff00ff'; ctx.beginPath();
+      [[-b.hw, -b.hh], [b.hw, -b.hh], [b.hw, b.hh], [-b.hw, b.hh]].forEach(([lx, ly], i) => { const X = cam.X(b.x + lx * c - ly * s), Y = cam.Y(b.y + lx * s + ly * c); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+      ctx.closePath(); ctx.stroke();
+    }
+    for (const p of world.players) if (p.alive) circ(p.x, p.y, p.hero.r, p.team ? '#ff3b3b' : '#00e1ff');
+    for (const q of world.projectiles) circ(q.x, q.y, q.r, '#ffe600');
+    if (world.ball.active) circ(world.ball.x, world.ball.y, world.ball.r, '#00ff66');
+    for (const z of world.zones) if (z.kind === 'fire') circ(z.x, z.y, z.r, '#ffa000');
+  }
+}
+
+export { star };

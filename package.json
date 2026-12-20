@@ -1,0 +1,12 @@
+{
+  "name": "pack-and-roll",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pack & Roll: a 5v5 snowball arena for Winter GenJam 2026",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "balance": "node tools/balance.mjs",
+    "test": "node tools/smoke.mjs"
+  }
+}

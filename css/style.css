@@ -10,7 +10,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1830; col
 #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: none; }
 #game.menu { cursor: default; }
 .hidden { display: none !important; }
-#boot { position: fixed; inset: 0; display: grid; place-items: center; font-size: 22px; letter-spacing: 0.04em; background: #0d1830; z-index: 50; }
+#boot { position: fixed; inset: 0; display: grid; place-items: center; font-size: 22px; letter-spacing: 0.04em; background: radial-gradient(ellipse at 50% 40%, #1b3566, #0d1830 70%); z-index: 50; }
+.bootbox { display: grid; gap: 0.5em; justify-items: center; }
+.bootbox b { font-size: 2.4em; letter-spacing: 0.02em; text-shadow: 0 0.08em 0 #0b1630; }
+.bootbox span { opacity: 0.8; }
+.bootbox i { display: block; width: 14em; height: 0.5em; border-radius: 0.3em; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.bootbox u { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #3db8ff, #b9e6ff); transition: width 0.15s; }
 b.t0, .t0 > .tname, .t0 em { color: var(--aurora); }
 b.t1, .t1 > .tname, .t1 em { color: var(--ember); }
 kbd { display: inline-block; min-width: 1.7em; padding: 0.1em 0.45em; margin: 0 0.12em; border-radius: 0.35em; background: #e9f2fd; color: var(--ink); font: 700 0.8em var(--font); text-align: center; box-shadow: 0 0.15em 0 #9db4d3; }

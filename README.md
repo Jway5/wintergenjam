@@ -7,7 +7,7 @@ Two teams fight with snowballs over one giant snowball in the middle of the aren
 ## Play
 
 - **Online:** open the itch.io page and press *Play against bots*.
-- **Locally:** `node tools/serve.mjs`, then open <http://localhost:8080/>. Any static web server works; the game is plain files with no build step. Opening `index.html` directly from disk does not work, because browsers block JavaScript modules on `file://`.
+- **Locally:** `node tools/serve.mjs`, then open <http://localhost:8080/>. Any static web server works; the game is plain files with no build step. It needs a browser with WebGL 2 (every current one). Opening `index.html` directly from disk does not work, because browsers block JavaScript modules on `file://`.
 
 ### Controls
 
@@ -65,11 +65,22 @@ The host's browser runs the match and the others connect to it directly (WebRTC)
 
 ## How it is built
 
-- Plain JavaScript modules and Canvas 2D. No framework, no build step, no image or sound files: characters, arena, effects, sound effects and music are all generated in code.
+- Plain JavaScript modules, no framework and no build step. The picture is real-time 3D (WebGL 2 through [three.js](https://threejs.org)); sound effects and music are generated in code.
 - `src/sim` is the game itself: a fixed 60-ticks-per-second simulation with circle and box hitboxes and no dependency on the browser. The same code runs the local game, the multiplayer host and the balance tool.
 - `src/ai` are the bots. They write the same input record as a human (move, aim, three buttons).
-- `src/render`, `src/ui`, `src/audio.js` draw and play what the simulation reports.
+- `src/r3` is the 3D renderer: arena, light and weather (`stage.js`), the snow and ice shader with tracks pressed into the snow (`ground.js`), heroes (`hero.js`), snowballs and everything else that moves (`things.js`), particles, ribbons and ground markings (`fx3.js`, `trails.js`, `marks.js`), and the flat layer of health bars and numbers (`overlay.js`).
+- `src/ui`, `src/audio.js` are the menus, the HUD and the sound.
 - `src/net` is the multiplayer layer.
+
+### Heroes and scenery
+
+All 3D models were generated for this game on the developer's own PC with ComfyUI:
+
+1. a concept picture per hero or object (MOSS-Image, text to image; the prompts are in `tools/assets/prompts.mjs`),
+2. a textured mesh from that picture (Pixal3D with the TRELLIS.2 decoders; `tools/assets/model.mjs`),
+3. `tools/assets/pack.py` turns the mesh into a small game asset: it finds a skeleton in the A-posed hero by slicing the model, binds the mesh to it (geodesic voxel binding), and stores the magenta scarf of the concept art as a mask, so the game can paint it in the team colour.
+
+There are no animation files. Every hero is posed in code each frame from what the simulation says it is doing (`src/r3/hero.js`): running, packing, throwing, slamming, sliding, being rolled up. Ears and tails swing on springs.
 
 ### Tools
 
@@ -82,10 +93,15 @@ The host's browser runs the match and the others connect to it directly (WebRTC)
 | `node tools/play.mjs tools/mp.mjs` | host and guest in two pages, optionally with `LAG=90` |
 | `node tools/play.mjs tools/small.mjs` | layout at the window sizes itch.io uses |
 | `node tools/play.mjs tools/perf.mjs` | frame cost per time of day and resolution |
+| `node tools/play.mjs tools/look.mjs` | a screenshot of the running game (`Q="?solo&hero=pip&sky=night"`) |
+| `node tools/play.mjs tools/rigsheet.mjs` | every pose of some heroes side by side, to check a rig |
 | `node tools/diag.mjs` | trace of the big ball over one bot match |
 | `node tools/build.mjs` | `dist/pack-and-roll.zip` for itch.io |
+| `node tools/assets/concept.mjs`, `models.mjs`, `build.mjs` | the asset pipeline: concept pictures, meshes, game assets (needs a local ComfyUI with the models named above) |
 
 ## Credits
 
 - Design and code: made with Claude Code for the jam; the brief is in [`design.md`](design.md). Every commit was made with [pylon](https://hypolayer.com), so the sessions that produced it are part of the entry.
 - [PeerJS](https://peerjs.com) 1.5.5 (MIT license, see `vendor/peerjs.LICENSE.txt`) for the WebRTC connection.
+- [three.js](https://threejs.org) r188 (MIT license, see `vendor/three/LICENSE`) for 3D rendering.
+- Models and textures: generated with [MOSS-Image](https://github.com/OpenMOSS/MOSS-Image) and Pixal3D / TRELLIS.2 in [ComfyUI](https://www.comfy.org), from prompts written for this game.

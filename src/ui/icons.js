@@ -1,6 +1,5 @@
 // Ability icons and hero portraits, drawn in code.
 
-import { drawHero } from '../render/puppet.js';
 import { HEROES } from '../sim/heroes.js';
 
 const W = '#ffffff', B = '#9fd4ff', D = '#1d2a44';
@@ -153,28 +152,20 @@ export function iconCanvas(id, size = 56) {
   return cv;
 }
 
-// A hero standing still, for cards and rosters. Returns a canvas; call draw(time) to animate.
+// Where hero pictures come from: (heroId, team, opts) => canvas, set by main.js once the
+// renderer has loaded the models.
+let source = null, live = null;
+export function setPortraitSource(fn, liveFn) { source = fn; live = liveFn || null; }
+
+// A picture of a hero for cards and rosters. Returns a canvas. opts.pose: 'idle' | 'throw' | 'cheer'
 export function portrait(heroId, team, size = 96, opts = {}) {
   const cv = document.createElement('canvas');
   const d = Math.min(window.devicePixelRatio || 1, 2);
-  cv.width = cv.height = size * d; cv.style.width = cv.style.height = size + 'px';
-  const ctx = cv.getContext('2d');
-  const hero = HEROES[heroId];
-  const scale = size * d / (opts.zoom || 2.75);
-  const cam = { scale, X: (x) => cv.width / 2 + x * scale, Y: (y, z = 0) => cv.height * (opts.base || 0.9) + y * scale - z * scale * 0.9 };
-  const p = { id: 1, team, hero };
-  const draw = (time = 0, pose = {}) => {
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    // normalise size so the big heroes fit: draw at the same hitbox for everyone, scaled a little by real size
-    const fake = { id: 1, team, hero: { ...hero, r: 0.43 + (hero.r - 0.45) * 0.25 } };
-    drawHero(ctx, cam, fake, {
-      x: 0, y: 0, z: 0, face: pose.face ?? Math.PI / 2 - 0.35, speed: pose.speed || 0, walk: time * 9, me: false, flash: 0, hitAge: 99, throwAge: pose.throwAge ?? 99,
-      frozen: false, slide: false, charging: !!pose.charging, charge: pose.charge || 0, windup: pose.windup ?? -1, castBall: true, both: false,
-      reflect: false, invuln: false, haste: false, slow: false, alpha: 1,
-    }, time);
-    void p;
-  };
-  draw(0);
-  cv.draw = draw;
+  cv.width = cv.height = Math.round(size * d); cv.style.width = cv.style.height = size + 'px';
+  // small pictures show head and shoulders, big ones the whole hero
+  const img = source && HEROES[heroId] ? source(heroId, team, { bust: size <= 80, px: size <= 80 ? 192 : 512, pose: opts.pose }) : null;
+  if (img) { const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, cv.width, cv.height); }
+  // the big picture on the hero select screen is alive
+  cv.draw = live && size > 200 ? (time) => { const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); c.drawImage(live(heroId, team, time), 0, 0, cv.width, cv.height); } : () => {};
   return cv;
 }

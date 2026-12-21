@@ -9,7 +9,7 @@ export default async ({ page }) => {
       const R = __app.renderer, m = __app.match, t = []; let last = performance.now();
       await new Promise((res) => { let n = 0; const f = (now) => { t.push(now - last); last = now; ++n < 180 ? requestAnimationFrame(f) : res(); }; requestAnimationFrame(f); });
       t.shift(); t.sort((a, b) => a - b);
-      const flush = () => R.ctx.getImageData(0, 0, 1, 1); flush();
+      const gl = R.gl.getContext(), px = new Uint8Array(4); const flush = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); flush();
       const s = performance.now(); for (let i = 0; i < 40; i++) { R.draw(m.world, m.meId, 1, 0.016, null); } flush();
       return { avg: t.reduce((a, b) => a + b, 0) / t.length, p95: t[(t.length * 0.95) | 0], draw: (performance.now() - s) / 40, q: R.quality };
     })()`);

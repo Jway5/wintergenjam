@@ -1,7 +1,7 @@
 // Menu, hero select / lobby, help, pause and results screens (plain DOM).
 
 import { HEROES, HERO_IDS, BASIC } from '../sim/heroes.js';
-import { TEAM } from '../render/view.js';
+import { TEAM_CSS as TEAM } from '../r3/mat.js';
 import { DIFFICULTY } from '../ai/bot.js';
 import { iconCanvas, portrait } from './icons.js';
 import { boardHtml, score } from './hud.js';
@@ -54,6 +54,7 @@ export class Screens {
     name.append(inp);
     opts.append(this.choice('Sky', [['any', 'Surprise me'], ['day', 'Day'], ['dusk', 'Sunset'], ['night', 'Night']], s.sky, (v) => { s.sky = v; app.save(); app.previewSky(); }));
     opts.append(name);
+    opts.append(this.choice('Graphics', [['auto', 'Auto'], ['high', 'High'], ['low', 'Low']], s.gfx || 'auto', (v) => { s.gfx = v; app.save(); app.renderer.setGraphics(v); }));
     opts.append(this.slider('Sound', audioSettings.volume, (v) => { setVolume(v); s.volume = v; app.save(); }));
     opts.append(this.slider('Music', audioSettings.music, (v) => { setMusic(v); s.music = v; app.save(); }));
     wrap.append(opts);

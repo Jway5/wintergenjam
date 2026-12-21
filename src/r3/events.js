@@ -1,6 +1,6 @@
 // Turns simulation events into particles, rings, decals, floating numbers and camera shake.
 
-import { TEAM } from './view.js';
+import { TEAM_CSS as TEAM } from './mat.js';
 
 export function applyEvent(R, world, e, meId) {
   const fx = R.fx, cam = R.cam;

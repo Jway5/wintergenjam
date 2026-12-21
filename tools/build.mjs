@@ -6,7 +6,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const include = ['index.html', 'css', 'src', 'vendor'];
+const include = ['index.html', 'css', 'src', 'vendor', 'assets'];
 
 function walk(p, out) {
   const full = path.join(root, p);

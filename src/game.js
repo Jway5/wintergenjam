@@ -5,7 +5,7 @@
 import { World, DT } from './sim/world.js';
 import { HERO_IDS, HEROES } from './sim/heroes.js';
 import { Bot } from './ai/bot.js';
-import { applyEvent } from './render/events.js';
+import { applyEvent } from './r3/events.js';
 import { sfx, setIntensity } from './audio.js';
 import { len } from './sim/geom.js';
 

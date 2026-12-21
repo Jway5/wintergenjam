@@ -1,21 +1,32 @@
 // Application shell: screens, the demo match behind the menu, single player and multiplayer flow.
 
-import { Renderer } from './render/renderer.js';
+import { Renderer } from './r3/renderer.js';
 import { Input } from './input.js';
 import { Match, botRoster, pickSky } from './game.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
+import { setPortraitSource } from './ui/icons.js';
 import { HEROES, HERO_IDS } from './sim/heroes.js';
 import { unlock, setVolume, setMusic, toggleMusic, setIntensity, sfx } from './audio.js';
 import { Net } from './net/net.js';
 
 const canvas = document.getElementById('game');
-const R = new Renderer(canvas);
+let R;
+try { R = new Renderer(canvas); } catch (e) {
+  document.getElementById('boot').innerHTML = '<div style="max-width:30em;text-align:center;line-height:1.5">This game needs WebGL 2 for its 3D graphics, and this browser could not start it.<br>Please try a current Chrome, Edge or Firefox with hardware acceleration switched on.</div>';
+  throw e;
+}
+{
+  const bar = document.getElementById('bootbar');
+  await R.load((f) => { if (bar) bar.style.width = Math.round(f * 100) + '%'; });
+  setPortraitSource((id, team, opts) => R.portrait(id, team, opts), (id, team, time) => R.showcase(id, team, time));
+}
 const input = new Input(canvas);
 const hud = new Hud(document.getElementById('hud'));
 hud.hide();
 
-const DEFAULTS = { name: 'Player', teamSize: 5, level: 1, goals: 3, hero: 'pip', team: 0, sky: 'any', tips: {}, record: {}, volume: 0.7, music: 0.5 };
+const q0 = new URLSearchParams(location.search);
+const DEFAULTS = { gfx: 'auto', name: 'Player', teamSize: 5, level: 1, goals: 3, hero: 'pip', team: 0, sky: 'any', tips: {}, record: {}, volume: 0.7, music: 0.5 };
 function load() {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('packroll') || '{}') }; } catch { return { ...DEFAULTS }; }
 }
@@ -170,6 +181,7 @@ app.renderer = R; app.hud = hud; app.input = input; app.screens = screens;
 hud.cam = R.cam; hud.app = app;
 
 setVolume(app.settings.volume); setMusic(app.settings.music);
+R.setGraphics(q0.get('gfx') || app.settings.gfx || 'auto');
 if (!HEROES[app.settings.hero]) app.settings.hero = HERO_IDS[0];
 
 window.addEventListener('resize', () => R.resize());
@@ -205,7 +217,7 @@ function loop(now) {
 document.getElementById('boot').remove();
 app.toMenu();
 
-// development shortcuts: ?solo (straight into a match) &hero=bruno &skip=20 &bot (let a bot play) &select
+// development shortcuts: ?solo (straight into a match) &hero=bruno &skip=20 &bot (let a bot play) &select &sky=night
 const q = new URLSearchParams(location.search);
 if (q.get('hero') && HEROES[q.get('hero')]) app.settings.hero = q.get('hero');
 if (q.has('team')) app.settings.team = +q.get('team') ? 1 : 0;
@@ -229,22 +241,6 @@ if (q.get('mphost')) {
 }
 if (q.get('mpjoin')) app.joinRoom(q.get('mpjoin'));
 if (q.has('results')) { const m = app.match || app.demo; for (let i = 0; i < 60 * 60 * 8 && m.world.phase !== 'over'; i++) m.update(1 / 60); R.fx.clear(); app.match = m; app.showResults(m.world); }
-// development: ?gallery draws every hero in a set of poses
-if (q.has('gallery')) {
-  const { drawHero } = await import('./render/puppet.js');
-  app.match = null; app.demo = null; screens.clear();
-  const g = document.createElement('canvas'); g.width = 2560; g.height = 1500; g.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:99;background:#e9f2fb';
-  document.body.append(g);
-  const c = g.getContext('2d');
-  const poses = [
-    { face: 1.2 }, { face: 0 }, { face: -1.4 }, { face: 2.6, speed: 5 }, { face: 0.6, charging: true, charge: 1 }, { face: 0.4, windup: 0.8 }, { face: 0.5, throwAge: 2 }, { face: 1.3, frozen: true }, { face: 1.2, flash: 1, hitAge: 1 }, { face: 0.2, slide: true, speed: 9 }, { face: 1.4, reflect: true }, { face: 1.5, z: 1.4 },
-  ];
-  HERO_IDS.forEach((id, row) => poses.forEach((pose, col) => {
-    const half = HERO_IDS.length / 2, cx = (row >= half ? 1290 : 10) + 50 + col * 105, cy = 190 + (row % half) * 245;
-    const cam = { scale: 72, X: (x) => cx + x * 72, Y: (y, z = 0) => cy + y * 72 * 0.62 - z * 72 * 0.9 };
-    drawHero(c, cam, { id: row + 1, team: row % 2, hero: HEROES[id] }, { x: 0, y: 0, z: pose.z || 0, face: pose.face, speed: pose.speed || 0, walk: 1.1, me: col === 0, flash: pose.flash || 0, hitAge: pose.hitAge ?? 99, throwAge: pose.throwAge ?? 99, frozen: !!pose.frozen, slide: !!pose.slide, charging: !!pose.charging, charge: pose.charge || 0, windup: pose.windup ?? -1, castBall: true, both: false, reflect: !!pose.reflect, invuln: false, haste: col === 3, slow: false, alpha: 1 }, 1.3);
-  }));
-}
 window.__app = app; window.__heroes = HEROES;
 void sfx;
 requestAnimationFrame(loop);

@@ -1,8 +1,7 @@
 // Keyboard, mouse and gamepad state for the local player.
 
-import { ZS } from './render/view.js';
-
-const CHEST = 0.8; // people point at bodies, not at feet: the cursor aims at this height
+const CHEST = 0.9; // people point at bodies, not at feet: the cursor aims at this height
+const PT = { x: 0, y: 0, visible: true };
 // abilities that land on the ground use the spot under the cursor instead
 const GROUND = new Set(['bomb', 'wall', 'hop', 'blink', 'campfire', 'cannon']);
 
@@ -56,9 +55,8 @@ export class Input {
   aim(cam) {
     const m = this.mouse;
     this.pollPad(cam);
-    m.wx = cam.worldX(m.sx - cam.sx);
-    m.gy = cam.worldY(m.sy - cam.sy);
-    m.wy = cam.worldY(m.sy - cam.sy + CHEST * cam.scale * ZS);
+    cam.pick(m.sx, m.sy, CHEST, PT); m.wx = PT.x; m.wy = PT.y;   // where the cursor is at chest height
+    cam.pick(m.sx, m.sy, 0, PT); m.gx = PT.x; m.gy = PT.y;       // and on the ground
     return m;
   }
 
@@ -75,9 +73,8 @@ export class Input {
     if (rx || ry) { p.aiming = true; p.rx = rx; p.ry = ry; }
     else if ((p.mx || p.my) && p.aiming) { p.rx = p.mx * 0.6; p.ry = p.my * 0.6; }
     if (p.aiming && this.me) {
-      const reach = 9 * cam.scale;
-      this.mouse.sx = cam.X(this.me._rx ?? this.me.x) + p.rx * reach;
-      this.mouse.sy = cam.Y(this.me._ry ?? this.me.y, CHEST) + p.ry * reach * 0.75;
+      cam.toScreen((this.me._rx ?? this.me.x) + p.rx * 9, (this.me._ry ?? this.me.y) + p.ry * 9, CHEST, PT);
+      this.mouse.sx = PT.x; this.mouse.sy = PT.y;
       this.mouse.inside = true;
     }
     const start = b(9);
@@ -108,7 +105,7 @@ export class Input {
     };
     const pad = this.pad;
     if (pad) { if (pad.mx || pad.my) { out.mx = pad.mx; out.my = pad.my; } out.basic ||= pad.basic; out.special ||= pad.special; out.extra ||= pad.extra; }
-    if (this.wantsGround(out.special, out.extra)) out.ay = this.mouse.gy;
+    if (this.wantsGround(out.special, out.extra)) { out.ax = this.mouse.gx ?? out.ax; out.ay = this.mouse.gy ?? out.ay; }
     if (!this.enabled) { out.mx = out.my = 0; out.basic = out.special = out.extra = false; }
     this.latch.basic = this.latch.special = this.latch.extra = false;
     return out;

@@ -1,0 +1,96 @@
+<!doctype html>
+<!-- Development page: one hero model in a row of poses.
+     tools/viewer.html?m=.assets/game/mika.glb&view=front|back|side|top|game&bones=1&h=2&t=1.3 -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>model viewer</title>
+<style>html,body{margin:0;height:100%;background:#566a86;overflow:hidden}canvas{display:block;width:100vw;height:100vh}#l{position:fixed;left:8px;top:6px;font:13px monospace;color:#fff;white-space:pre}</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head>
+<body>
+<div id="l"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HeroModel } from '../src/r3/hero.js';
+
+const q = new URLSearchParams(location.search);
+const view = q.get('view') || 'front';
+const T = +(q.get('t') || 1.3);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x566a86);
+scene.add(new THREE.HemisphereLight(0xdfeeff, 0x8a94a8, 1.5));
+const sun = new THREE.DirectionalLight(0xfff2dd, 2.4);
+sun.position.set(-6, 12, 8); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 10, bottom: -10, near: 1, far: 40 }); sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.03;
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 30), new THREE.MeshStandardMaterial({ color: 0xe8f0fa, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const poses = [
+  { label: 'rest', rest: true },
+  { label: 'idle' },
+  { label: 'run a', speed: 5.2, vy: 5.2, ph: 0.9 },
+  { label: 'run b', speed: 5.2, vy: 5.2, ph: 2.5 },
+  { label: 'strafe', speed: 5.2, vx: 5.2, ph: 0.9 },
+  { label: 'charge', charging: true, charge: 1 },
+  { label: 'throw', throwAge: 0.06 },
+  { label: 'follow', throwAge: 0.18 },
+  { label: 'slam up', windup: 0.9, castKind: 'slam' },
+  { label: 'push', windup: 1, castKind: 'push' },
+  { label: 'hit', hitAge: 0.03 },
+  { label: 'slide', slide: true, speed: 9, vy: 9 },
+  { label: 'cheer', cheer: true },
+  { label: 'leap', leap: 0.5, z: 1.2 },
+];
+const only = q.get('pose');
+let list = only ? poses.filter((p) => only.split(',').includes(p.label)) : poses;
+// film strips: one move in eight steps
+const strip = q.get('strip');
+if (strip === 'run') list = [...Array(8)].map((_, i) => ({ label: 'run' + i, speed: 5.2, vy: 5.2, ph: i / 8 * Math.PI * 2 }));
+if (strip === 'back') list = [...Array(8)].map((_, i) => ({ label: 'back' + i, speed: 4, vy: -4, ph: i / 8 * Math.PI * 2 }));
+if (strip === 'side') list = [...Array(8)].map((_, i) => ({ label: 'side' + i, speed: 5.2, vx: 5.2, ph: i / 8 * Math.PI * 2 }));
+if (strip === 'throw') list = [{ charging: true, charge: 0.3 }, { charging: true, charge: 1 }, { throwAge: 0.02 }, { throwAge: 0.06 }, { throwAge: 0.1 }, { throwAge: 0.15 }, { throwAge: 0.21 }, { throwAge: 0.28 }];
+if (strip === 'slam') list = [{ windup: 0.2, castKind: 'slam' }, { windup: 0.6, castKind: 'slam' }, { windup: 1, castKind: 'slam' }, { throwAge: 0.03, castKind: 'slam' }, { throwAge: 0.08, castKind: 'slam' }, { throwAge: 0.15, castKind: 'slam' }, { throwAge: 0.25, castKind: 'slam' }, { throwAge: 0.4, castKind: 'slam' }];
+const H = +(q.get('h') || 2), gap = +(q.get('gap') || H * 1.25);
+const gltf = await new GLTFLoader().loadAsync('../' + q.get('m'));
+const heroes = [];
+list.forEach((pose, i) => {
+  const h = new HeroModel(gltf, { height: H, team: new THREE.Color(q.get('team') === '1' ? 0xff7a3d : 0x3db8ff), armOut: q.has('heavy') ? 0.46 : 0.3 });
+  const x = (i - (list.length - 1) / 2) * gap;
+  h.group.position.set(x, 0, 0);
+  scene.add(h.group);
+  heroes.push({ h, pose, x });
+  if (pose.rest && q.has('bones')) { const sk = new THREE.SkeletonHelper(h.model); sk.material.depthTest = false; sk.material.linewidth = 2; scene.add(sk); }
+});
+const span = Math.max(4, list.length * gap + 1), aspect = innerWidth / innerHeight;
+const hw = Math.max(span / 2, (H * 1.5) * aspect / 2), hh = hw / aspect;
+const cam = new THREE.OrthographicCamera(-hw, hw, hh, -hh, 0.1, 200);
+const at = new THREE.Vector3(0, H * 0.5, 0);
+const from = { front: [0, H * 0.5, 30], back: [0, H * 0.5, -30], side: [30, H * 0.5, 0], top: [0, 40, 0.01], game: [0, 30 * Math.sin(0.92), 30 * Math.cos(0.92)], gameback: [0, 30 * Math.sin(0.92), -30 * Math.cos(0.92)] }[view];
+cam.position.set(...from); cam.lookAt(at);
+if (view === 'side') for (const o of heroes) { o.h.group.position.set(0, 0, o.x); o.sideZ = o.x; }
+
+function frame(time) {
+  for (const { h, pose, x, sideZ } of heroes) {
+    if (pose.rest) continue;
+    h.time = time; h.phase = pose.ph ?? time * 6; h.runW = pose.speed ? 1 : 0; h.act = 1;
+    h.update({ x: sideZ !== undefined ? 0 : x, y: sideZ ?? 0, z: pose.z || 0, face: Math.PI / 2, vx: pose.vx || 0, vy: pose.vy || 0, speed: pose.speed || 0, charging: !!pose.charging, charge: pose.charge || 0,
+      windup: pose.windup ?? -1, castKind: pose.castKind, throwAge: pose.throwAge ?? 9, hitAge: pose.hitAge ?? 9, frozen: false, slide: !!pose.slide, leap: pose.leap, cheer: !!pose.cheer }, 0);
+  }
+  renderer.render(scene, cam);
+}
+frame(T); frame(T);
+document.getElementById('l').textContent = q.has('labels') ? list.map((p) => p.label).join('   ') : '';
+if (q.has('live')) { const t0 = performance.now(); const loop = () => { frame(T + (performance.now() - t0) / 1000); requestAnimationFrame(loop); }; loop(); }
+window.__ready = true;
+</script>
+</body>
+</html>

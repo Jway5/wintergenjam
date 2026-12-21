@@ -1,7 +1,7 @@
 // In-match HUD: score, clock, rosters, kill feed, announcer, ability bar, minimap, scoreboard.
 
-import { TEAM } from '../render/view.js';
-import { FLOOR } from '../render/mapart.js';
+import { TEAM_CSS as TEAM } from '../r3/mat.js';
+import { FLOOR } from '../r3/ground.js';
 import { MAP, HALF_W, HALF_H, GOAL_DEPTH } from '../sim/map.js';
 import { BASIC, GIFTS } from '../sim/heroes.js';
 import { iconCanvas, portrait } from './icons.js';
@@ -273,8 +273,8 @@ export class Hud {
     const cam = this.cam, b = w.ball;
     let show = false;
     if (cam && b.active && me) {
-      const k = cam.w / window.innerWidth;
-      const sx = cam.X(b._rx ?? b.x) / k, sy = cam.Y(b._ry ?? b.y, b.r) / k, W = window.innerWidth, H = window.innerHeight;
+      const k = cam.w / window.innerWidth, pt = cam.toScreen(b._rx ?? b.x, b._ry ?? b.y, b.r, this.pt || (this.pt = {}));
+      const sx = pt.x / k, sy = pt.y / k, W = window.innerWidth, H = window.innerHeight;
       if (sx < -10 || sx > W + 10 || sy < -10 || sy > H + 10) {
         show = true;
         const m = 54, ang = Math.atan2(sy - H / 2, sx - W / 2);

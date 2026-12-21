@@ -104,4 +104,14 @@ One player hosts; the host's browser runs the authoritative simulation and sends
 
 ## Technology
 
-Plain JavaScript modules and Canvas 2D, no build step, no external assets: characters, map, effects and sounds are generated in code. The simulation has no dependency on the browser, so the same code runs the game, the multiplayer host and the balance tool.
+Plain JavaScript modules, no build step. The simulation has no dependency on the browser, so the same code runs the game, the multiplayer host and the balance tool. Sound effects and music are generated in code.
+
+## Look
+
+Real-time 3D, seen from above at 45 degrees like other arena games, so that what you see is exactly what the hit boxes say (F3 shows them).
+
+- **Heroes** are twelve arctic animals in a hand-painted style. Each started as one concept picture in a neutral A-pose and was turned into a textured mesh by an image-to-3D model; a tool in this repository then finds a skeleton in the mesh and binds it. All movement is computed, not recorded: the pose of every frame follows from what the hero is doing in the simulation, so a throw is released on exactly the tick the snowball leaves the hand.
+- **Team colour**: every hero wears a scarf that was magenta in the concept art. The game repaints it blue or orange, and adds a ring under the feet and a rim light in the same colour. Snowballs carry an outline and a ribbon in the thrower's colour.
+- **Snow** is a shader: drifts, glitter, the frozen pond with cracks and a mirror image of whoever stands on it, painted lines, and tracks that feet and the big ball press into the surface and that slowly fill up again.
+- **Light**: one sun with shadows, the sky as ambient light, lanterns and campfires at dusk and at night, northern lights that wander over the snow and show in the ice.
+- **Readability first**: trees in front of a hero turn see-through, walls are low, ability telegraphs are bright flat shapes on the ground.

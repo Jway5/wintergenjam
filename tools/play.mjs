@@ -21,6 +21,13 @@ class Page {
     for (let i = 0; i < 200; i++) { await sleep(50); if (await this.eval('!!window.__app').catch(() => false)) return; }
     throw new Error('page did not start: ' + this.errors.join('\n'));
   }
+  // any other page of the dev server; waits until `ready` is true in it
+  async load(pathAndQuery, ready = 'window.__ready === true', ms = 30000) {
+    await this.send('Page.navigate', { url: `http://localhost:8080/${pathAndQuery}` });
+    const end = Date.now() + ms;
+    while (Date.now() < end) { await sleep(60); if (await this.eval(ready).catch(() => false)) return; }
+    throw new Error('page did not get ready: ' + this.errors.join('\n'));
+  }
   async eval(expression) {
     const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);

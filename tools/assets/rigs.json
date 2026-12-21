@@ -1,0 +1,9 @@
+{
+  "pip": { "ears": false, "tail": false },
+  "bruno": { "ears": false, "tail": false },
+  "knut": { "ears": false, "tail": false },
+  "greta": { "ears": false },
+  "hoot": { "ears": false, "tail": false },
+  "bertha": { "ears": false, "tail": false },
+  "sunny": { "ears": false, "tail": false }
+}

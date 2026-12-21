@@ -29,7 +29,7 @@ function pack(name, out, args) {
   const r = spawnSync(PY, ['-I', path.join(root, 'tools/assets/pack.py'), src(name), out, ...args], { encoding: 'utf8' });
   if (r.status !== 0) { console.log(`${name}: FAILED\n${r.stderr.split('\n').slice(-6).join('\n')}`); return; }
   const rep = JSON.parse(r.stdout.trim().split('\n').pop());
-  console.log(`${name}: ${(rep.bytes / 1024).toFixed(0)} KB, ${rep.tris} tris, team ${(rep.team_cover * 100).toFixed(1)} %${rep.auto ? ', legless ' + rep.auto.legless : `, tilt ${rep.level.toFixed(1)} deg`}`);
+  console.log(`${name}: ${(rep.bytes / 1024).toFixed(0)} KB, ${rep.tris} tris, team ${(rep.team_cover * 100).toFixed(1)} %${rep.auto ? `, legless ${rep.auto.legless}, body was off centre by ${rep.sym[0]} and ${rep.sym[1]} deg, loose faces ${rep.loose}` : `, tilt ${rep.level.toFixed(1)} deg`}`);
   if (rep.auto) fs.writeFileSync(path.join(root, '.assets', 'model', name + '.rig.json'), JSON.stringify(rep.auto, null, 1));
 }
 for (const h of HEROES) if (want(h) && fs.existsSync(src(h))) pack(h, path.join(root, 'assets/heroes', h + '.glb'), ['--rig', h, '--tex', '1024', ...(MASK[h] ? ['--maskhue', MASK[h]] : [])]);

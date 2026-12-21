@@ -8,10 +8,10 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { teamMaterial } from './mat.js';
+import { HIP, HIPR, CHEST, HEAD, AL, AR, LL, LR, TILT, ROLL, N } from './pose.js';
+import { INTRO } from './intros.js';
 
-// ---- pose layout (one Float32Array, so poses can be blended element by element)
-const HIP = 0, HIPR = 3, CHEST = 6, HEAD = 9, AL = 12, AR = 18, LL = 24, LR = 30, TILT = 36, ROLL = 37, SQUASH = 38, N = 40;
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _e = new THREE.Euler();
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _e = new THREE.Euler(), _w2 = new THREE.Vector3(), _e3 = new THREE.Vector3();
 
 function set3(p, i, x, y, z) { p[i] = x; p[i + 1] = y; p[i + 2] = z; }
 function mixPose(out, a, b, t, from = 0, to = N) { for (let i = from; i < to; i++) out[i] = a[i] + (b[i] - a[i]) * t; }
@@ -177,6 +177,8 @@ export class HeroModel {
     for (const k in B) this.rest[k] = B[k].position.clone();
     const dir = (child) => (B[child] ? B[child].position.clone().normalize() : new THREE.Vector3(0, -1, 0));
     this.dirs = { armL1: dir('armL2'), armL2: dir('handL'), armR1: dir('armR2'), armR2: dir('handR'), legL1: dir('legL2'), legL2: dir('footL'), legR1: dir('legR2'), legR2: dir('footR') };
+    // Legs keep most of the stance they were modelled in, so that the feet stay flat on the ground.
+    for (const k of ['legL1', 'legL2', 'legR1', 'legR2']) this.dirs[k].lerp(new THREE.Vector3(0, -1, 0), 0.75).normalize();
     this.legless = !B.legL1;
     this.springs = [];
     for (const k in B) if (!STANDARD.has(k)) this.springs.push({ bone: B[k], name: k, x: 0, z: 0, vx: 0, vz: 0, stiff: /ear|ant/.test(k) ? 90 : 45, damp: /ear|ant/.test(k) ? 9 : 6, amp: /tail/.test(k) ? 1 : 0.6 });
@@ -212,7 +214,7 @@ export class HeroModel {
   }
 
   // s: { x, y, z, face, vx, vy, speed, charging, charge, windup, castKind, throwAge, hitAge,
-  //      frozen, slide, leap, stuck, cheer, howl, dt }   (ages in seconds, angles in radians)
+  //      frozen, slide, leap, stuck, cheer, howl, intro: { id, t }, dt }   (ages in seconds, angles in radians)
   update(s, dt) {
     const B = this.bones, p = this.pose, a = this.pa, b = this.pb;
     if (!s.frozen) this.time += dt;
@@ -258,6 +260,17 @@ export class HeroModel {
     if (dt > 0 && this.smooth) { const k = Math.min(1, dt * 30), sm = this.smooth; for (let i = 0; i < N; i++) { sm[i] += (p[i] - sm[i]) * k; p[i] = sm[i]; } }
     else { this.smooth = this.smooth || new Float32Array(N); this.smooth.set(p); }
 
+    // ---- the entrance on the hero select screen
+    let act = null;
+    if (s.intro && INTRO[s.intro.id] && s.intro.t < INTRO[s.intro.id][0]) {
+      const [len, fn] = INTRO[s.intro.id], u = s.intro.t;
+      act = { y: 0, yaw: 0, roll: 0, tilt: 0, ball: null };
+      c.set(p); fn(c, u, act);
+      const head = c[HEAD + 1]; // a full turn of the head must not be blended or smoothed away
+      mixPose(p, p, c, ease(clamp01(u / 0.12)) * ease(clamp01((len - u) / 0.25))); p[HEAD + 1] = head;
+    }
+    this.ball = act && act.ball;
+
     // ---- apply
     const H = 1; // bone offsets are in model units (height 1)
     B.hips.position.set(this.rest.hips.x + p[HIP] * H, this.rest.hips.y + p[HIP + 1] * H, this.rest.hips.z + p[HIP + 2] * H);
@@ -268,6 +281,18 @@ export class HeroModel {
     this.aim2(B.armL1, B.armL2, D.armL1, D.armL2, p, AL);
     this.aim2(B.armR1, B.armR2, D.armR1, D.armR2, p, AR);
     if (!this.legless) { this.aim2(B.legL1, B.legL2, D.legL1, D.legL2, p, LL); this.aim2(B.legR1, B.legR2, D.legR1, D.legR2, p, LR); }
+    if (!this.legless && B.footL) {
+      if (act) { // keep the lower foot on the ground and both soles level
+        let low = 0, rest = 0;
+        for (const q of ['L', 'R']) {
+          const up = B['leg' + q + '1'], lo = B['leg' + q + '2'], a1 = this.rest['leg' + q + '2'], a2 = this.rest['foot' + q];
+          _qi.copy(up.quaternion).multiply(lo.quaternion);
+          low = Math.min(low, _v.copy(a1).applyQuaternion(up.quaternion).y + _w.copy(a2).applyQuaternion(_qi).y); rest = Math.min(rest, a1.y + a2.y);
+          B['foot' + q].quaternion.copy(_qi).invert();
+        }
+        B.hips.position.y += rest - low; this.level = true;
+      } else if (this.level) { B.footL.quaternion.identity(); B.footR.quaternion.identity(); this.level = false; }
+    }
 
     // ---- world transform
     const g = this.group;
@@ -281,6 +306,7 @@ export class HeroModel {
     if (s.stuck) tilt = 0;
     this.tilt.rotation.set(tilt, 0, roll);
     this.tilt.position.y = lift;
+    if (act) { g.rotation.y += act.yaw; this.tilt.rotation.z += act.roll; this.tilt.rotation.x += act.tilt; this.tilt.position.y += act.y * this.height; }
     if (this.legless && !s.frozen) { // no legs: hop along
       const hop = Math.abs(Math.sin(this.phase * 0.9)) * 0.16 * this.runW * this.height;
       this.tilt.position.y += hop;
@@ -307,6 +333,19 @@ export class HeroModel {
 
   // world position of a hand / the head, for attaching snowballs and name plates
   point(name, out) { const b = this.bones[name]; if (!b) return out.copy(this.group.position); b.updateWorldMatrix(true, false); return out.setFromMatrixPosition(b.matrixWorld); }
+
+  // where the snowball of an entrance is right now; returns its radius (0: there is none)
+  ballAt(out) {
+    const b = this.ball; if (!b || !(b.r > 0.001)) return 0;
+    this.group.updateMatrixWorld(true);
+    const spot = (n, v) => {
+      if (n !== 'head') return this.point('hand' + n, v).add(_e3.set(0, 0.03 + b.r, 0));
+      const R = this.rest; return this.bones.head.localToWorld(v.set(0, 1 - R.hips.y - R.chest.y - R.head.y + b.r * 0.9, 0));
+    };
+    spot(b.from, out);
+    if (b.to) { spot(b.to, _w2); out.lerp(_w2, b.u); out.y += 4 * b.u * (1 - b.u) * b.h; }
+    return b.r;
+  }
 
   dispose() { for (const m of this.materials) m.dispose(); }
 }

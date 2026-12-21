@@ -104,7 +104,7 @@ One player hosts; the host's browser runs the authoritative simulation and sends
 
 ## Technology
 
-Plain JavaScript modules, no build step. The simulation has no dependency on the browser, so the same code runs the game, the multiplayer host and the balance tool. Sound effects are layered from CC0 recordings (`tools/audio/mix.py`); the music is orchestral, switches to a finale piece in the last minute and gets brighter when the ball nears a fort.
+Plain JavaScript modules, no build step. The simulation has no dependency on the browser, so the same code runs the game, the multiplayer host and the balance tool. Sound effects are layered from CC0 recordings (`tools/audio/mix.py`); the music is cheerful Christmas music, switches to a finale piece in the last minute and gets brighter when the ball nears a fort.
 
 ## Look
 

@@ -8,7 +8,7 @@ import { imageTo3D } from './model.mjs';
 
 // which concept image was chosen, and how many triangles the game model gets
 export const PICK = {
-  heroes: { pip: [1, 16000], bruno: [1, 16000], fenna: [1, 16000], knut: [1, 14000], greta: [1, 16000], hoot: [3, 14000], bertha: [1, 16000], hazel: [1, 16000], mika: [1, 16000], bucky: [1, 16000], lumi: [1, 16000], sunny: [1, 14000] },
+  heroes: { pip: [1, 16000], bruno: [1, 16000], fenna: [1, 16000], knut: [1, 14000], greta: [1, 16000], hoot: [3, 14000], bertha: [1, 16000], hazel: [1, 16000], mika: [1, 16000], bucky: [5, 16000], lumi: [5, 16000], sunny: [1, 14000] },
   props: {
     tree_a: [12, 2600], tree_b: [12, 2600], tree_c: [11, 2400], rock_a: [1, 3000], rock_b: [1, 3000], tower: [1, 7000], fortwall: [1, 6000], barricade: [21, 3000], logs: [1, 3000], snowwall: [1, 3000],
     igloo: [1, 4500], lantern: [1, 2200], flag: [1, 2200], cocoa: [1, 1600], gift: [1, 900], snowman: [1, 2600], cannon: [1, 3500], campfire: [1, 3000],

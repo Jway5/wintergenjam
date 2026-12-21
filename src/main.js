@@ -20,7 +20,7 @@ try { R = new Renderer(canvas); } catch (e) {
 {
   const bar = document.getElementById('bootbar');
   await R.load((f) => { if (bar) bar.style.width = Math.round(f * 100) + '%'; });
-  setPortraitSource((id, team, opts) => R.portrait(id, team, opts), (id, team, time) => R.showcase(id, team, time));
+  setPortraitSource((id, team, opts) => R.portrait(id, team, opts), (id, team, time, intro) => R.showcase(id, team, time, intro));
 }
 const input = new Input(canvas);
 const hud = new Hud(document.getElementById('hud'));

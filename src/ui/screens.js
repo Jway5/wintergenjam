@@ -58,7 +58,7 @@ export class Screens {
     opts.append(this.slider('Sound', audioSettings.volume, (v) => { setVolume(v); s.volume = v; app.save(); }));
     opts.append(this.slider('Music', audioSettings.music, (v) => { setMusic(v); s.music = v; app.save(); }));
     wrap.append(opts);
-    wrap.append(el('div', 'foot', 'Made for Winter GenJam 2026 · theme: snowball · every commit recorded with pylon<br>Music: Emma_MA, SubspaceAudio (Juhani Junkala), cynicmusic, RandomMind (CC0 via OpenGameArt)'));
+    wrap.append(el('div', 'foot', 'Made for Winter GenJam 2026 · theme: snowball · every commit recorded with pylon<br>Music: Tarush Singhal, 3xBlast, G_P, MintoDog, ChristmasSongs, GloriaTheAnimator (CC0 via OpenGameArt)'));
     this.root.append(wrap);
   }
 
@@ -128,7 +128,7 @@ export class Screens {
       const rec = s.record[id];
       if (rec && rec[0]) c.append(el('div', 'wins', '★ ' + rec[0]));
       c.addEventListener('click', () => { sfx.pick(); app.pickHero(id); });
-      c.addEventListener('mouseenter', () => this.showHero(id, true));
+      c.addEventListener('mouseenter', () => this.showHero(id, true, true));
       c.addEventListener('mouseleave', () => this.showHero(app.settings.hero, false));
       grid.append(c);
       this.cards.set(id, { c, pc });
@@ -154,7 +154,8 @@ export class Screens {
     this.anim.push((time) => {
       if (this.big) this.big.draw(time, this.bigPose(time));
     });
-    this.showHero(s.hero, false);
+    this.bigId = null;
+    this.showHero(s.hero, false, true);
     this.updateLobby(lobby);
   }
 
@@ -166,11 +167,14 @@ export class Screens {
     return { face: 0.5, throwAge: (t - 2.2) * 60 };
   }
 
-  showHero(id, hover) {
+  // intro: the hero makes an entrance; showing the same hero again does not interrupt it
+  showHero(id, hover, intro) {
     if (!this.detail) return;
+    if (intro || id !== this.bigId) { this.intro = intro ? {} : null; clearTimeout(this.introTimer); if (intro && hover) this.introTimer = sfx.intro(id); }
+    this.bigId = id;
     const h = HEROES[id], s = this.app.settings;
     this.detail.innerHTML = '';
-    this.big = portrait(id, s.team, 250, { zoom: 2.1, base: 0.93 });
+    this.big = portrait(id, s.team, 250, { zoom: 2.1, base: 0.93, intro: this.intro });
     const top = el('div', 'dtop');
     const info = el('div', 'dinfo', `<h3>${esc(h.name)} <span>${esc(h.title)}</span></h3><div class="role">${esc(h.role)}</div>${s.record[id] ? `<span class="rec">${s.record[id][0]} won · ${s.record[id][1]} lost</span>` : ''}<p>${esc(h.blurb)}</p>`);
     const stats = el('div', 'stats');

@@ -310,10 +310,141 @@ def find_ears(grid, floor_y):
     return levels[-1], levels[0]
 
 
+def symmetry_plane(V):
+    """The vertical plane the body is a mirror image about: (x offset, yaw in radians). Judged by
+    the upper body, because a tail or a bag further down is not symmetric. A trimmed distance
+    ignores the parts that have no counterpart."""
+    from scipy.spatial import cKDTree
+    U = V[V[:, 1] > 0.42]
+    if len(U) > 5000:
+        U = U[np.random.default_rng(1).choice(len(U), 5000, replace=False)]
+    def cost(x, yaw):
+        c, s = np.cos(yaw), np.sin(yaw)
+        P = np.stack([(U[:, 0] - x) * c + U[:, 2] * s, U[:, 1], -(U[:, 0] - x) * s + U[:, 2] * c], 1)
+        d = cKDTree(P).query(P * [-1, 1, 1])[0]
+        return float(np.sort(d)[:int(len(d) * 0.8)].mean())
+    x, yaw = float((U[:, 0].min() + U[:, 0].max()) / 2), 0.0
+    for sx, sa in ((0.03, 0.08), (0.01, 0.03), (0.003, 0.01), (0.001, 0.004)):
+        for _ in range(8):
+            c = [(cost(x + i * sx, yaw + j * sa), x + i * sx, yaw + j * sa) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+            b = min(c)
+            if (b[1], b[2]) == (x, yaw):
+                break
+            x, yaw = b[1], b[2]
+    return x, yaw
+
+
+def drop_loose(V, F, grid):
+    """Faces of small pieces that float free of the body are generator noise."""
+    from scipy import ndimage
+    solid, lo, vox = grid
+    lab, n = ndimage.label(solid, np.ones((3, 3, 3)))
+    if n < 2:
+        return F, 0
+    size = np.bincount(lab.ravel()); size[0] = 0
+    cell = np.floor((V - lo) / vox).astype(int)
+    ok = size[lab[cell[:, 0], cell[:, 1], cell[:, 2]]] > size.max() * 0.03
+    keep = ok[F].all(1)
+    return F[keep], int((~keep).sum())
+
+
+def rotation_between(a, b):
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    v, c = np.cross(a, b), float(a @ b)
+    k = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + k + k @ k / (1 + c)
+
+
+def centre_tail(V, N, J, names, joints, weights, scale=1.0, goal_dir=None):
+    """Swing a tail that was drawn to one side round to the middle of the back."""
+    ids = [names.index(n) for n in ('tail', 'tail2')]
+    w = (np.isin(joints, ids) * weights).sum(1) / 255.0
+    base = J['tail'][1].astype(np.float64)
+    far = V[w > 0.9]
+    if len(far) < 20:
+        return V, N
+    out = np.linalg.norm(far - base, axis=1)
+    tip = far[out > np.quantile(out, 0.8)].mean(0)
+    # first round the vertical axis to the back, then roll the end under the root
+    d = tip - base
+    goal = np.array([0.0, d[1], -np.hypot(d[0], d[2])])
+    yaw = np.arctan2(d[0], -d[2])
+    c, s = np.cos(yaw), np.sin(yaw)
+    R = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    if abs((R @ d)[0]) > 0.02:
+        R = R.T
+    if goal_dir is not None:
+        R = rotation_between(d, np.array(goal_dir, np.float64))
+    k = (w * w * (3 - 2 * w))[:, None]
+    P = (V - base) @ R.T * scale + base
+    P[:, 0] -= base[0]
+    V2 = V * (1 - k) + P * k
+    N2 = N * (1 - k) + (N @ R.T) * k
+    for n in ('tail', 'tail2'):
+        par, pos = J[n]
+        q = R @ (pos - base) * scale + base
+        J[n] = (par, np.array([0.0 if n == 'tail' else q[0] - base[0], q[1], q[2]], np.float32))
+    return V2.astype(np.float32), N2
+
+
+def paddle_tail(V, N, UV, F, tex, J, names, joints, weights):
+    """A beaver's flat scaly tail, built by hand: the root sits at the tail joint, the paddle
+    sweeps down and out behind. Its picture goes into a strip added to the side of the texture."""
+    from PIL import ImageDraw
+    size, keep = tex.size[0], 0.86
+    sw = size - int(size * keep)
+    strip = Image.new('RGB', (sw, size), (78, 50, 38)); d = ImageDraw.Draw(strip)
+    rng = np.random.default_rng(3); ch, cw = size // 26, sw // 5
+    for r in range(27):
+        for c in range(-1, 6):
+            x, y, g = c * cw + (r % 2) * cw // 2, r * ch, int(rng.integers(-9, 10))
+            d.rounded_rectangle([x + 2, y + 2, x + cw - 2, y + ch - 2], ch // 4, fill=(112 + g, 74 + g, 56 + g))
+            d.line([x + 6, y + 5, x + cw - 7, y + 5], fill=(140 + g, 98 + g, 76 + g), width=3)
+    strip = strip.filter(ImageFilter.GaussianBlur(1.4))
+    new = Image.new('RGBA', (size, size)); new.paste(tex.convert('RGBA').resize((int(size * keep), size), Image.LANCZOS), (0, 0)); new.paste(strip.convert('RGBA'), (int(size * keep), 0))
+    UV = UV * [int(size * keep) / size, 1]
+    base = J['tail'][1].astype(np.float64); base[0] = 0
+    P = np.array([base + [0, 0.03, 0.05], [0, base[1] - 0.10, base[2] - 0.13], [0, 0.055, base[2] - 0.24], [0, 0.085, base[2] - 0.43]])
+    m, n = 18, 16
+    pos, uv, tt = [], [], []
+    for i in range(m + 1):
+        t = i / m; b = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3]; c = sum(k * p for k, p in zip(b, P))
+        tan = 3 * (1 - t) ** 2 * (P[1] - P[0]) + 6 * t * (1 - t) * (P[2] - P[1]) + 3 * t * t * (P[3] - P[2]); tan /= np.linalg.norm(tan)
+        up = np.cross(tan, [1, 0, 0]); up *= np.sign(up[1]) or 1
+        s = np.clip((t - 0.1) / 0.45, 0, 1); wide = 0.05 + 0.085 * s * s * (3 - 2 * s)
+        if t > 0.62: wide *= np.sqrt(max(0.0, 1 - ((t - 0.62) / 0.38) ** 2))
+        thick = (0.045 - 0.03 * min(1, t * 1.6)) * (1 if t < 0.8 else np.sqrt(max(0.0, 1 - ((t - 0.8) / 0.2) ** 2)))
+        for j in range(n + 1):
+            a = 2 * np.pi * j / n; x, y = np.cos(a), np.sin(a)
+            pos.append(c + np.array([x * wide, 0, 0]) + up * y * thick); tt.append(t)
+            uv.append([(int(size * keep) + sw * (0.06 + 0.88 * (x + 1) / 2)) / size, 0.02 + 0.96 * t])
+    pos, uv, tt = np.array(pos), np.array(uv), np.array(tt)
+    f = []
+    for i in range(m):
+        for j in range(n):
+            a, b = i * (n + 1) + j, (i + 1) * (n + 1) + j
+            f += [[a, a + 1, b], [a + 1, b + 1, b]]
+    f = np.array(f); fn = np.cross(pos[f[:, 1]] - pos[f[:, 0]], pos[f[:, 2]] - pos[f[:, 0]])
+    mid_line = pos.reshape(m + 1, n + 1, 3).mean(1)[f[:, 0] // (n + 1)]
+    if ((pos[f].mean(1) - mid_line) * fn).sum() < 0:
+        f, fn = f[:, ::-1], -fn
+    nn = np.zeros_like(pos)
+    for k in range(3): np.add.at(nn, f[:, k], fn)
+    nn = nn.reshape(m + 1, n + 1, 3); nn[:, 0] += nn[:, n]; nn[:, n] = nn[:, 0]; nn = nn.reshape(-1, 3)
+    nn /= np.maximum(1e-9, np.linalg.norm(nn, axis=1, keepdims=True))
+    half = pos.reshape(m + 1, n + 1, 3)[m // 2].mean(0)
+    J['tail'] = (J['tail'][0], base.astype(np.float32)); J['tail2'] = ('tail', half.astype(np.float32))
+    w2 = np.clip((tt - 0.35) / 0.35, 0, 1); q2 = np.round(255 * w2).astype(np.uint8)
+    jt = np.zeros((len(pos), 4), np.uint8); jt[:, 0], jt[:, 1] = names.index('tail'), names.index('tail2')
+    wt = np.zeros((len(pos), 4), np.uint8); wt[:, 1] = q2; wt[:, 0] = 255 - q2
+    F = np.concatenate([F, f + len(V)])
+    return np.concatenate([V, pos]).astype(np.float32), np.concatenate([N, nn]), np.concatenate([UV, uv]), F, new, np.concatenate([joints, jt]), np.concatenate([weights, wt])
+
+
 def find_tail(V, lm):
     """Whatever hangs out behind the hips. Returns (base, tip) or None."""
     hz, hy = lm['hips'][2], lm['hips'][1]
-    sel = V[(V[:, 2] < hz - 0.13) & (V[:, 1] > 0.05) & (V[:, 1] < hy + 0.3) & (np.abs(V[:, 0]) < 0.3)]
+    sel = V[(V[:, 2] < hz - 0.13) & (V[:, 1] > 0.05) & (V[:, 1] < hy + 0.3) & (np.abs(V[:, 0]) < 0.5)]
     if len(sel) < 120:
         return None
     d = hz - sel[:, 2]
@@ -618,6 +749,13 @@ def main():
     low = V[V[:, 1] < V[:, 1].max() * 0.12]
     V[:, 0] -= (low[:, 0].min() + low[:, 0].max()) / 2
     V[:, 2] -= (low[:, 2].min() + low[:, 2].max()) / 2
+    sym = (0.0, 0.0)
+    if a.rig:
+        sym = symmetry_plane(V)
+        c, s = np.cos(sym[1]), np.sin(sym[1])
+        rot = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+        V[:, 0] -= sym[0]
+        V, N = V @ rot.T, N @ rot.T
     V = V.astype(np.float32)
 
     lm, cfg, auto = None, {}, None
@@ -628,6 +766,10 @@ def main():
         vox = 1 / 110
         solid, lo = voxelise(V, F, vox)
         grid = (solid, lo, vox)
+        F, loose = drop_loose(V, F, grid)
+        if loose:
+            solid, lo = voxelise(V, F, vox)
+            grid = (solid, lo, vox)
         lm = auto_landmarks(V, grid)
         # the body's axis, not the toes, is the centre the hero turns around
         shift = lm['hips'][2]
@@ -661,6 +803,39 @@ def main():
     orm = image_of(js, blob, mat['occlusionTexture']['index']) if 'occlusionTexture' in mat else None
     tex, cover = build_texture(base, orm, a.tex, a.ao, not a.nomask, tuple(float(v) for v in a.maskhue.split(',')), tuple(float(v) for v in a.snowhue.split(',')) if a.snowhue else None)
 
+    if a.rig:
+        J, S = build_skeleton(lm, cfg.get('extras'))
+        names, joints, weights, cells = bind(V, F, J, S, grid, power=cfg.get('power', 4.0))
+        if cfg.get('rigid'):
+            # a hard thing worn on the body (life ring) follows one bone instead of bending
+            px = np.asarray(image_of(js, blob, js['materials'][prim['material']]['pbrMetallicRoughness']['baseColorTexture']['index']).convert('RGB')).astype(np.float32)
+            hh, ss, vv = hue_of(px)
+            iy = np.clip((UV[:, 1] * px.shape[0]).astype(int), 0, px.shape[0] - 1); ix = np.clip((UV[:, 0] * px.shape[1]).astype(int), 0, px.shape[1] - 1)
+            r = cfg['rigid']
+            hit = (hh[iy, ix] >= r['hue'][0]) & (hh[iy, ix] <= r['hue'][1]) & (ss[iy, ix] > r.get('sat', 0.5)) & (V[:, 1] > r['y'][0]) & (V[:, 1] < r['y'][1])
+            from scipy.spatial import cKDTree
+            near = np.clip(1 - cKDTree(V[hit]).query(V)[0] / 0.1, 0, 1)   # the skin next to it gives way gradually
+            b = names.index(r['bone'])
+            for i in np.where(near > 0)[0]:
+                full = np.zeros(len(names)); np.add.at(full, joints[i], weights[i] * (1 - near[i])); full[b] += 255 * near[i]
+                o = np.argsort(-full)[:4]; q = np.round(full[o] / full[o].sum() * 255).astype(int); q[0] += 255 - q.sum()
+                joints[i], weights[i] = o, q
+        if cfg.get('tailBehind') and 'tail' in J:
+            # a tail that lies against a leg: everything behind this plane and below this height is tail
+            z0, y0 = cfg['tailBehind']
+            u = np.clip((z0 - V[:, 2]) / 0.03, 0, 1) * np.clip((y0 - V[:, 1]) / 0.08, 0, 1)
+            sel = V[u > 0.95]
+            top = sel[sel[:, 1] > np.quantile(sel[:, 1], 0.88)].mean(0)
+            end = sel[np.linalg.norm(sel - top, axis=1) > np.quantile(np.linalg.norm(sel - top, axis=1), 0.8)].mean(0)
+            J['tail'] = ('hips', top.astype(np.float32)); J['tail2'] = ('tail', ((top + end) / 2).astype(np.float32))
+            far = np.linalg.norm(V - top, axis=1) > np.linalg.norm(end - top) / 2
+            for i in np.where(u > 0)[0]:
+                t = int(round(255 * u[i])); o = joints[i, 0]
+                joints[i] = [names.index('tail2' if far[i] else 'tail'), o, 0, 0]; weights[i] = [t, 255 - t, 0, 0]
+        if 'tail' in J:
+            V, N = centre_tail(V, N, J, names, joints, weights, cfg.get('tailScale', 1.0), cfg.get('tailGoal'))
+        if cfg.get('paddle'):
+            V, N, UV, F, tex, joints, weights = paddle_tail(V, N, UV, F, tex, J, names, joints, weights)
     w = GlbWriter()
     attrs = {
         'POSITION': w.acc(V, 'VEC3', 5126, target=34962, minmax=True),
@@ -673,9 +848,9 @@ def main():
 
     if a.rig:
         report['auto'] = auto
-        J, S = build_skeleton(lm, cfg.get('extras'))
-        names, joints, weights, cells = bind(V, F, J, S, grid, power=cfg.get('power', 4.0))
         report['voxels'] = cells
+        report['sym'] = [round(sym[0], 4), round(float(np.degrees(sym[1])), 2)]
+        report['loose'] = loose
         order = list(J)
         index = {n: i for i, n in enumerate(order)}
         remap = np.array([index[n] for n in names], np.uint8)

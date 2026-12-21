@@ -166,6 +166,6 @@ export function portrait(heroId, team, size = 96, opts = {}) {
   const img = source && HEROES[heroId] ? source(heroId, team, { bust: size <= 80, px: size <= 80 ? 192 : 512, pose: opts.pose }) : null;
   if (img) { const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, cv.width, cv.height); }
   // the big picture on the hero select screen is alive
-  cv.draw = live && size > 200 ? (time) => { const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); c.drawImage(live(heroId, team, time), 0, 0, cv.width, cv.height); } : () => {};
+  cv.draw = live && size > 200 ? (time) => { const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); c.drawImage(live(heroId, team, time, opts.intro), 0, 0, cv.width, cv.height); } : () => {};
   return cv;
 }

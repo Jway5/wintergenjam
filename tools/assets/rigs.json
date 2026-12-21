@@ -5,5 +5,7 @@
   "greta": { "ears": false },
   "hoot": { "ears": false, "tail": false },
   "bertha": { "ears": false, "tail": false },
-  "sunny": { "ears": false, "tail": false }
+  "lumi": { "tailScale": 0.62, "tailGoal": [0, -0.22, -0.97] },
+  "bucky": { "paddle": true, "tailScale": 0.04 },
+  "sunny": { "rigid": { "hue": [12, 48], "y": [0.25, 0.6], "bone": "hips" }, "ears": false, "tail": false }
 }

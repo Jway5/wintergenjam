@@ -9,6 +9,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GameCamera } from './camera.js';
 import { Assets } from './assets.js';
 import { Stage, SKY } from './stage.js';
+import { INTRO } from './intros.js';
 import { HeroModel } from './hero.js';
 import { Things } from './things.js';
 import { Fx, cssColor } from './fx3.js';
@@ -204,9 +205,10 @@ export class Renderer {
     return cv;
   }
 
-  // The same picture, but alive: the hero breathes, turns a little and throws now and then.
+  // The same picture, but alive: the hero makes an entrance (when `intro` is a new object), then
+  // breathes, turns a little and throws now and then.
   // Used for the big picture on the hero select screen; returns a canvas that is redrawn on every call.
-  showcase(heroId, team, time, px = 520) {
+  showcase(heroId, team, time, intro = null, px = 520) {
     this.portrait(heroId, team, { px: 64 });       // makes sure the little studio exists
     let s = this.show;
     if (!s) {
@@ -221,18 +223,23 @@ export class Renderer {
       s.model.uniforms.uRimAmt.value = 0.35; s.model.uniforms.uRim.value.copy(TEAM_COLORS[team]);
       s.key = key; s.t0 = time; s.last = time;
     }
+    if (s.intro !== intro) { s.intro = intro; s.t0 = time; s.last = time; }
     const dt = Math.min(0.05, Math.max(0, time - s.last)); s.last = time;
-    const t = (time - s.t0 + 1.2) % 5.2;
-    s.model.update({ x: 0, y: 0, z: 0, face: Math.PI / 2 - 0.3 + Math.sin(time * 0.6) * 0.45, vx: 0, vy: 0, speed: 0, charging: t > 3.4 && t < 4.3, charge: clamp((t - 3.4) / 0.8, 0, 1), windup: -1, throwAge: t >= 4.3 ? t - 4.3 : 9, hitAge: 9, frozen: false, slide: false }, dt);
+    const act = intro && INTRO[heroId], len = act ? act[0] : 0, since = time - s.t0, after = Math.max(0, since - len);
+    const t = after > 0 || !act ? (after + 1.2) % 5.2 : 0;
+    s.model.update({ x: 0, y: 0, z: 0, face: Math.PI / 2 - 0.3 + Math.sin(after * 0.6) * 0.45, intro: act ? { id: heroId, t: since } : null, vx: 0, vy: 0, speed: 0, charging: t > 3.4 && t < 4.3, charge: clamp((t - 3.4) / 0.8, 0, 1), windup: -1, throwAge: t >= 4.3 ? t - 4.3 : 9, hitAge: 9, frozen: false, slide: false }, dt);
     const gl = this.gl, pc = this.pCam;
-    pc.left = -0.66; pc.right = 0.66; pc.top = 1.2; pc.bottom = -0.12; pc.updateProjectionMatrix();
+    { const half = heroId === 'pip' || heroId === 'hoot' ? 0.8 : 0.71; pc.left = -half; pc.right = half; pc.bottom = -0.1; pc.top = 2 * half - 0.1; pc.updateProjectionMatrix(); }
     this.pScene.add(s.model.group);
+    if (!s.ball) { s.ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.95 })); }
+    const br = s.model.ballAt(s.ball.position);
+    if (br) { s.ball.scale.setScalar(br); this.pScene.add(s.ball); }
     const oldRt = gl.getRenderTarget(), oldCol = gl.getClearColor(new THREE.Color()), oldA = gl.getClearAlpha();
     gl.setRenderTarget(s.rt); gl.setClearColor(0x000000, 0); gl.clear();
     gl.render(this.pScene, pc);
     gl.readRenderTargetPixels(s.rt, 0, 0, px, px, s.buf);
     gl.setRenderTarget(oldRt); gl.setClearColor(oldCol, oldA);
-    this.pScene.remove(s.model.group);
+    this.pScene.remove(s.model.group); this.pScene.remove(s.ball);
     for (let y = 0; y < px; y++) s.img.data.set(s.buf.subarray((px - 1 - y) * px * 4, (px - y) * px * 4), y * px * 4);
     s.ctx.putImageData(s.img, 0, 0);
     return s.cv;

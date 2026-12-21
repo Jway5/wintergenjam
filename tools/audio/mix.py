@@ -132,8 +132,8 @@ def recipes():
     add('killfar', -20, [[L('bang_03', 0, 1), L(W[4], -5, .8), T(120, 50, .25, 0)]], -14, .7)
     add('death', -13, [[L('gong_02', 0, .6), L('hit35', 0, .7), L('bfh1_glass_breaking_04', -11, .55, at=.05), T(120, 28, .9, 3)]], -10, 1.3)
     add('respawn', -18, [[L('Cure7', 0, .9), L('teleport', -4, 1.6, start=.2, rel=.4)]], -14)
-    add('horn', -12, [[L('theircoming3_0', 0, 1.25, dur=2.2, rel=.9), L('horde_war_drums_by_william_hector', -3, 1, dur=1.4, rel=.7)]], -12, 1.2)
-    add('go', -12, [[L('theircoming3_0', 0, 1.5, dur=1.3, rel=.6), L('bang_01', 0, .8), T(100, 34, .6, 3)]], -12, 1)
+    add('horn', -12, [[L('theircoming3_0', 0, 1.7, dur=1.5, rel=.7), L('jingle', 0, 1), L('jingle', -2, 1.12, at=.3), L('chimes', -8, 1.1, at=.1)]], -12, 1.2)
+    add('go', -12, [[L('theircoming3_0', 0, 2, dur=.9, rel=.4), L('jingle', 0, 1.1), L('bang_01', -3, .9), T(110, 45, .4, -1)]], -12, 1)
     add('tick', -20, [[L('sfx100v2_wood_hit_02', 0, .9), L('sfx100v2_hit_02', 0, .8), T(140, 70, .12, 0)]], -14)
     add('warn', -20, [[L('theircoming3_0', 0, 1.9, dur=.42, rel=.15), L('theircoming3_0', 0, 2.25, at=.24, dur=.6, rel=.3)]], -14, .8)
     cheer = lambda s, g=0: L('applause-clapping-church-crowd-immersive', g, 1, start=s, dur=3.6, att=.15, rel=2.2, hp=250)
@@ -185,8 +185,8 @@ def sfx():
 
 # name: (file, loops, target rms, tail to cut)
 MUSIC = {
-    'menu': ('battleThemeA', True), 'battle1': ('determined_pursuit_loop', True), 'battle2': ('QaziJamJam', True),
-    'finale': ('Juhani_Junkala_-_Epic_Boss_Battle_Seamlessly_Looping', True), 'win': ('victory_0', False), 'lose': ('defeat_0', False),
+    'menu': ('christmass', True), 'battle1': ('Christmas_synths', True), 'battle2': ('snow_fest_0', True),
+    'finale': ('super_santa_claus_bpm170_0', True), 'win': ('JingleBells_0', False), 'lose': ('happy_akward_trumpet_loop', False),
 }
 def track(name):
     f, loops = MUSIC[name]; x = snd.load(index()[f])
@@ -198,7 +198,7 @@ def track(name):
     encode(OUT / (name + '.mp3'), x, 112); return name, info
 def ambience():
     x = snd.load(index()['crowd_shouting_0']); w = snd.load(index()['wind1'])[:, :x.shape[1]]
-    x = signal.sosfilt(signal.butter(2, [200, 1500], 'band', fs=SR, output='sos'), x); x = x / np.sqrt((x ** 2).mean()) * .03; w = w / np.sqrt((w ** 2).mean()) * .04
+    x = signal.sosfilt(signal.butter(2, [200, 1500], 'band', fs=SR, output='sos'), x); x = x / np.sqrt((x ** 2).mean()) * .022; w = w / np.sqrt((w ** 2).mean()) * .011
     y = x + w; k = int(2 * SR); t = np.linspace(0, np.pi / 2, k); y[:, :k] = y[:, :k] * np.sin(t) + y[:, -k:] * np.cos(t); y = y[:, :-k]; p = int(.2 * SR)
     encode(OUT / 'ambience.mp3', np.concatenate([y[:, -p:], y, y[:, :p]], 1), 64); return 'ambience', {'len': y.shape[1] / SR, 'loop': .2}
 

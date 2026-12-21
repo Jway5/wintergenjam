@@ -66,7 +66,7 @@ The host's browser runs the match and the others connect to it directly (WebRTC)
 
 ## How it is built
 
-- Plain JavaScript modules, no framework and no build step. The picture is real-time 3D (WebGL 2 through [three.js](https://threejs.org)); sound effects are layered from CC0 recordings and the music is CC0 orchestral music (see `assets/audio/CREDITS.md`).
+- Plain JavaScript modules, no framework and no build step. The picture is real-time 3D (WebGL 2 through [three.js](https://threejs.org)); sound effects are layered from CC0 recordings and the music is cheerful CC0 Christmas music (see `assets/audio/CREDITS.md`).
 - `src/sim` is the game itself: a fixed 60-ticks-per-second simulation with circle and box hitboxes and no dependency on the browser. The same code runs the local game, the multiplayer host and the balance tool.
 - `src/ai` are the bots. They write the same input record as a human (move, aim, three buttons).
 - `src/r3` is the 3D renderer: arena, light and weather (`stage.js`), the snow and ice shader with tracks pressed into the snow (`ground.js`), heroes (`hero.js`), snowballs and everything else that moves (`things.js`), particles, ribbons and ground markings (`fx3.js`, `trails.js`, `marks.js`), and the flat layer of health bars and numbers (`overlay.js`).

@@ -1,5 +1,5 @@
 // Sound: recorded effects from one packed file (assets/audio, built by tools/audio/mix.py),
-// orchestral music that follows the match, and the arena's ambience.
+// cheerful Christmas music that follows the match, and the arena's ambience.
 
 const DIR = new URL('../assets/audio/', import.meta.url);
 let ac = null, master = null, limiter = null, sfxGain = null, musicGain = null, duckGain = null, musicTone = null, ambGain = null;
@@ -100,7 +100,14 @@ const CAST = {
   slide: ['slide'], blink: ['blink'], reflect: ['shield'], gale: ['gale'], campfire: ['fire'], hop: ['whoosh'],
 };
 
+// the sound of a hero's entrance on the select screen: [name, seconds into it, volume]
+const INTROS = {
+  pip: ['whoosh', 1.2, 0.6], bruno: ['slam', 1.5, 0.4], fenna: ['spin', 0.5, 0.7], knut: ['jingle', 1.7, 0.7], greta: ['jingle', 1.05, 0.8], hoot: ['whoosh', 0.2, 0.7],
+  bertha: ['reflect', 0.2, 0.5], hazel: ['whoosh', 0.75, 0.6], mika: ['howl', 0.3, 0.5], bucky: ['build', 0.25, 0.7], lumi: ['whoosh', 1.1, 0.7], sunny: ['pop', 0.9, 0.7],
+};
+
 export const sfx = {
+  intro(id) { const c = INTROS[id]; return c ? setTimeout(() => play(c[0], 0, 1, { vol: c[2] * 0.7 }), c[1] * 1000) : 0; },
   throw(pan = 0, gain = 1, packed = 0) { if (packed > 0.5) play('throwbig', pan, gain, { vol: 0.7 + packed * 0.3 }); else play('throw', pan, gain); },
   cast(id, pan = 0, gain = 1) { const c = CAST[id]; if (c) play(c[0], pan, gain, { vol: c[1] || 1, vary: 0.03 }); },
   shot(pan = 0, gain = 1) { play('cannon', pan, gain); },
@@ -185,7 +192,7 @@ function startAmbience() {
 // two pieces; pieces that end on a final chord are followed by the next one, the others loop.
 
 const NEXT = { menu: ['menu'], battle1: ['battle2'], battle2: ['battle1'], win: ['menu'], lose: ['menu'] };
-const PASSES = { battle1: 2 }, LEVEL = { menu: 0.8, finale: 1.05, win: 1.1, lose: 1 };
+const PASSES = { battle1: 2 }, LEVEL = { menu: 0.8, battle1: 0.68, battle2: 0.85, finale: 0.8, win: 1, lose: 0.9 };
 const buffers = new Map();
 let scene = 'menu', current = null, wanted = 0, tense = 0, firstBattle = Math.random() < 0.5 ? 'battle1' : 'battle2';
 function track(name) {

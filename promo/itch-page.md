@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Title | Pack & Roll |
-| Project URL | pack-and-roll |
+| Project URL | https://jway5.itch.io/pack-roll |
 | Short description | A 5v5 snowball arena: roll one giant snowball into the other team's fort. |
 | Classification / kind | Games / HTML |
 | Release status | Released |

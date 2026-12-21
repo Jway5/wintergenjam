@@ -6,7 +6,7 @@ Two teams fight with snowballs over one giant snowball in the middle of the aren
 
 ## Play
 
-- **Online:** open the itch.io page and press *Play against bots*.
+- **Online:** open <https://jway5.itch.io/pack-roll> and press *Play against bots*.
 - **Locally:** `node tools/serve.mjs`, then open <http://localhost:8080/>. Any static web server works; the game is plain files with no build step. It needs a browser with WebGL 2 (every current one). Opening `index.html` directly from disk does not work, because browsers block JavaScript modules on `file://`.
 
 ### Controls

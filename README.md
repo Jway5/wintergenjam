@@ -81,7 +81,7 @@ All 3D models were generated for this game on the developer's own PC with ComfyU
 2. a textured mesh from that picture (Pixal3D with the TRELLIS.2 decoders; `tools/assets/model.mjs`),
 3. `tools/assets/pack.py` turns the mesh into a small game asset: it finds a skeleton in the A-posed hero by slicing the model, binds the mesh to it (geodesic voxel binding), and stores the magenta scarf of the concept art as a mask, so the game can paint it in the team colour.
 
-There are no animation files. Every hero is posed in code each frame from what the simulation says it is doing (`src/r3/hero.js`): running, packing, throwing, slamming, sliding, being rolled up. Ears and tails swing on springs.
+There are no animation files. Every hero is posed in code each frame from what the simulation says it is doing (`src/r3/hero.js`): running, packing, throwing, slamming, sliding, being rolled up. Ears and tails swing on springs. On the hero select screen every hero has an entrance of its own (`src/r3/intros.js`).
 
 ### Tools
 
@@ -96,6 +96,7 @@ There are no animation files. Every hero is posed in code each frame from what t
 | `node tools/play.mjs tools/perf.mjs` | frame cost per time of day and resolution |
 | `node tools/play.mjs tools/look.mjs` | a screenshot of the running game (`Q="?solo&hero=pip&sky=night"`) |
 | `node tools/play.mjs tools/rigsheet.mjs` | every pose of some heroes side by side, to check a rig |
+| `node tools/play.mjs tools/turnaround.mjs`, `intros.mjs`, `hover.mjs` | heroes from all sides, their entrances as picture strips, and a check that pointing at a card plays them |
 | `node tools/diag.mjs` | trace of the big ball over one bot match |
 | `node tools/build.mjs` | `dist/pack-and-roll.zip` for itch.io |
 | `node tools/play.mjs tools/sound.mjs` | sound check: every effect plays, music follows the match, nothing clips |
@@ -108,3 +109,4 @@ There are no animation files. Every hero is posed in code each frame from what t
 - [PeerJS](https://peerjs.com) 1.5.5 (MIT license, see `vendor/peerjs.LICENSE.txt`) for the WebRTC connection.
 - [three.js](https://threejs.org) r188 (MIT license, see `vendor/three/LICENSE`) for 3D rendering.
 - Models and textures: generated with [MOSS-Image](https://github.com/OpenMOSS/MOSS-Image) and Pixal3D / TRELLIS.2 in [ComfyUI](https://www.comfy.org), from prompts written for this game.
+- Music and sound recordings: CC0, from OpenGameArt; every piece and its author is listed in [`assets/audio/CREDITS.md`](assets/audio/CREDITS.md).

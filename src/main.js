@@ -185,6 +185,7 @@ R.setGraphics(q0.get('gfx') || app.settings.gfx || 'auto');
 if (!HEROES[app.settings.hero]) app.settings.hero = HERO_IDS[0];
 
 window.addEventListener('resize', () => R.resize());
+canvas.addEventListener('wheel', (e) => { if (app.state === 'play' && input.enabled) { R.cam.wheel(e.deltaY < 0 ? 1 : -1); e.preventDefault(); } }, { passive: false });
 window.addEventListener('pointerdown', unlock, { passive: true });
 window.addEventListener('keydown', unlock);
 

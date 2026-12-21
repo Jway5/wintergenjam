@@ -20,7 +20,7 @@ export default async ({ page, sleep }) => {
     put(a[0], -5.4, 3.4, 5); put(a[1], -7.6, 5.6, 5); put(a[2], -8.2, 0.6, 5); put(a[3], -4.2, 7.0, 5); put(a[4], 0, 2.6, 5); a[4].stuck = { t: 999, phi: -0.75, dx: 1, dy: 0 };
     put(b[0], 5.8, 5.2, -5); put(b[1], 8.0, 1.6, -5); put(b[2], 4.4, 7.4, -5); put(b[3], 7.8, 6.6, -5); put(b[4], 0, 2.6, -5); b[4].stuck = { t: 999, phi: 0.85, dx: 1, dy: 0 }; w.updateStuck = () => {};
     const g = w.ball; g.x = 0; g.y = 2.6; g.vx = 0.6; g.vy = 0; g.r = 2.0; g.active = true; g.lockT = g.frozenT = 0; g.lastTeam = 0; w.gift.t = 999;
-    const R = __app.renderer; R.light.set(${JSON.stringify(process.env.COVERSKY || 'day')}); R.lock = { x: 0, y: 3.1 }; R.cam.zoom = 1.55; R.overlay.bars = () => {}; R.overlay.label = () => {}; R.fx.texts.length = 0;
+    const R = __app.renderer; R.light.set(${JSON.stringify(process.env.COVERSKY || 'day')}); R.lock = { x: 0, y: 3.1 }; R.cam.setZoom(1.55); R.overlay.bars = () => {}; R.overlay.label = () => {}; R.fx.texts.length = 0;
   }`);
   await sleep(620);
   await page.eval(`{ const w = __app.demo.world; for (const p of w.players) w.setInput(p.id, { mx: 0, my: 0, ax: p.team ? p.x - 5 : p.x + 5, ay: p.y, basic: p.id % 3 !== 0 }); }`);

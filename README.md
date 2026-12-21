@@ -15,6 +15,7 @@ Two teams fight with snowballs over one giant snowball in the middle of the aren
 |---|---|
 | `W` `A` `S` `D` or arrows | move |
 | Mouse | aim |
+| Mouse wheel | zoom in for a closer look, and back out |
 | Left mouse button | snowball: tap for a quick one, hold to pack a bigger one |
 | Right mouse button or `E` | your hero's special snowball |
 | `Space` or `Shift` | your hero's extra ability |

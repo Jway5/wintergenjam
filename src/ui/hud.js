@@ -34,7 +34,7 @@ export class Hud {
     this.arrow = el('div', 'ballarrow hidden', '<span></span>');
     this.buff = el('div', 'buff hidden'); this.buffKind = null;
     this.alert = el('div', 'alert hidden', '');
-    this.keys = el('div', 'keys', '<b>1–4</b> emotes &nbsp; <b>Tab</b> scores &nbsp; <b>Esc</b> menu &nbsp; <b>M</b> music &nbsp; <b>F3</b> hitboxes');
+    this.keys = el('div', 'keys', '<b>1–4</b> emotes &nbsp; <b>Tab</b> scores &nbsp; <b>Esc</b> menu &nbsp; <b>M</b> music &nbsp; <b>F3</b> hitboxes &nbsp; <b>Wheel</b> zoom');
     this.stack = el('div', 'stack'); this.stack.append(this.hint, this.buff, this.bottom);
     root.append(this.top, this.feed, this.ann, this.stack, this.alert, this.mini, this.respawn, this.board, this.arrow, this.keys);
     this.annQ = []; this.annT = 0;

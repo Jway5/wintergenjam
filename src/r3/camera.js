@@ -17,7 +17,7 @@ export class GameCamera {
     this.x = 0; this.y = 0;       // focus point on the ground
     this.w = 1280; this.h = 720;  // canvas size in pixels
     this.scale = 40;              // pixels per world unit at the focus point
-    this.shake = 0; this.zoom = 1;
+    this.shake = 0; this.zoom = 1; this.zoomTarget = 1; this.base = 40;   // zoom: 1 = the normal view, more = closer
     this.dist = 40;
     this.place(0, 0);
   }
@@ -29,7 +29,8 @@ export class GameCamera {
     this.cam.updateProjectionMatrix();
     // far enough to show VIEW_W across, and VIEW_D in depth on narrow windows
     this.dist = Math.max(VIEW_W / 2 / (t * aspect), VIEW_D / 2 * Math.sin(PITCH) / t);
-    this.scale = h / (2 * this.dist * t);
+    this.base = h / (2 * this.dist * t);
+    this.scale = this.base * this.zoom;
   }
 
   // how far the focus may move so that the view stays over the arena
@@ -37,9 +38,14 @@ export class GameCamera {
   limitY() { return Math.max(0, HALF_H + 3.5 - this.h / this.scale / Math.sin(PITCH) / 2); }
 
   addShake(a) { this.shake = Math.min(1.6, this.shake + a); }
+  // mouse wheel: closer for a better look, never further out than the normal view
+  wheel(dir) { this.zoomTarget = Math.min(1.9, Math.max(1, this.zoomTarget * (dir > 0 ? 1.12 : 1 / 1.12))); }
+  setZoom(z) { this.zoom = this.zoomTarget = z; this.scale = this.base * z; }
 
   place(dt, time) {
     this.shake *= Math.exp(-7 * dt);
+    this.zoom += (this.zoomTarget - this.zoom) * Math.min(1, dt * 10);
+    this.scale = this.base * this.zoom;
     const s = this.shake * 0.16, d = this.dist / this.zoom;
     const fx = this.x + Math.sin(time * 71) * s, fz = this.y + Math.cos(time * 53) * s * 0.7;
     this.fx = fx; this.fz = fz;

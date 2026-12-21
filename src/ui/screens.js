@@ -244,7 +244,7 @@ export class Screens {
       <div><h4>Controls</h4><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <b>mouse</b> aim</p>
         <p><kbd>LMB</kbd> snowball: tap for a quick one, <b>hold to pack</b> a bigger one</p>
         <p><kbd>RMB</kbd> or <kbd>E</kbd> your special snowball</p><p><kbd>SPACE</kbd> or <kbd>Shift</kbd> your extra ability</p>
-        <p><kbd>1</kbd>–<kbd>4</kbd> emotes · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu · <kbd>M</kbd> music · <kbd>F3</kbd> hitboxes</p>
+        <p><kbd>1</kbd>–<kbd>4</kbd> emotes · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu · <kbd>M</kbd> music · <kbd>F3</kbd> hitboxes · <kbd>Mouse wheel</kbd> zoom</p>
         <p>A <b>gamepad</b> works too: sticks to move and aim, triggers to throw, <kbd>RB</kbd> for the extra ability.</p></div>
       <div><h4>Good to know</h4><p>Every snowball pushes the big ball away from you. Stand <b>behind</b> it to roll it forward.</p>
         <p>Knocked out? You are a snowman for 8 seconds, then back at your fort.</p>

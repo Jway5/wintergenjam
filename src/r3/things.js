@@ -17,11 +17,12 @@ export function lumpyBall(detail = 3, amount = 0.07, seed = 1) {
   const p = g.attributes.position, col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
     _v.fromBufferAttribute(p, i).normalize();
-    const n = Math.sin(_v.x * 4.1 + seed) * Math.cos(_v.y * 3.7 + seed * 2) + Math.sin(_v.z * 5.3 + _v.x * 2.2 + seed * 3) * 0.6 + Math.sin(_v.y * 9 + _v.z * 7 + seed) * 0.3;
+    let n = Math.sin(_v.x * 4.1 + seed) * Math.cos(_v.y * 3.7 + seed * 2) + Math.sin(_v.z * 5.3 + _v.x * 2.2 + seed * 3) * 0.6 + Math.sin(_v.y * 9 + _v.z * 7 + seed) * 0.3;
+    if (detail >= 4) n += Math.sin(_v.x * 13 + _v.y * 11 + seed * 5) * Math.sin(_v.z * 12 + _v.x * 9) * 0.34 + Math.sin(_v.y * 23 + _v.z * 19) * Math.sin(_v.x * 21 + _v.z * 17 + seed) * 0.16;
     const d = 1 + n * amount * 0.5;
     p.setXYZ(i, _v.x * d, _v.y * d, _v.z * d);
     const k = Math.min(1, Math.max(0, 0.5 + n * 0.45));
-    col[i * 3] = 0.8 + 0.2 * k; col[i * 3 + 1] = 0.88 + 0.12 * k; col[i * 3 + 2] = 0.97 + 0.03 * k;
+    col[i * 3] = 0.66 + 0.34 * k; col[i * 3 + 1] = 0.79 + 0.21 * k; col[i * 3 + 2] = 0.95 + 0.05 * k;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.computeVertexNormals();
@@ -50,7 +51,7 @@ export class Things {
       chute: new THREE.MeshStandardMaterial({ color: 0xff5a6e, roughness: 0.8, side: THREE.DoubleSide }),
     };
     this.geo = {
-      ball: lumpyBall(2, 0.1, 1), bigball: lumpyBall(4, 0.09, 4), disc: new THREE.CylinderGeometry(1, 0.85, 0.3, 14),
+      ball: lumpyBall(2, 0.1, 1), bigball: lumpyBall(5, 0.1, 4), disc: new THREE.CylinderGeometry(1, 0.85, 0.3, 14),
       cone: new THREE.ConeGeometry(0.42, 2.6, 6).rotateZ(-Math.PI / 2), crystal: new THREE.OctahedronGeometry(1, 0), sphere: new THREE.SphereGeometry(1, 20, 14),
       tusk: new THREE.TorusGeometry(1.2, 0.34, 6, 10, 2.2).rotateZ(-1.1).translate(-0.5, 0, 0), star: lumpyBall(1, 0.4, 7), rope: new THREE.CylinderGeometry(0.045, 0.045, 1, 5).rotateZ(Math.PI / 2).translate(0.5, 0, 0),
       spikes: new THREE.IcosahedronGeometry(1, 1), dome: lumpyBall(3, 0.22, 9),

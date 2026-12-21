@@ -274,6 +274,9 @@ export class Renderer {
   }
   dropHero(v) { this.scene.remove(v.model.group, v.bubble, v.ice, v.hand, v.goo); v.model.dispose(); }
 
+  // cheering and laughing emotes are acted out for a moment
+  acting(id) { const e = this.emotes.get(id); return !!e && (e.k === 0 || e.k === 3) && e.t > 0.9 && e.t < 2.1; }
+
   heroPoint(id, bone, out) {
     const v = this.heroes.get(id);
     if (!v || !v.model.group.visible) return null;
@@ -309,7 +312,7 @@ export class Renderer {
         castKind: CAST_KIND[p.cast ? p.cast.id : v.lastCast] || 'throw',
         throwAge: (tick - p.lastThrow) / TPS, hitAge: (tick - p.hitTick) / TPS,
         frozen: p.frozen, slide: !!p.dash, leap: p.leap ? clamp((p.z || 0) / 2.2, 0, 1) * 0.5 : undefined,
-        stuck: !!p.stuck, cheer: scored === p.team && !p.stuck,
+        stuck: !!p.stuck, cheer: (scored === p.team || this.acting(p.id)) && !p.stuck,
       };
       m.update(s, dt);
 
@@ -378,6 +381,7 @@ export class Renderer {
           a.step = st;
           const ang = Math.atan2(p.vy, p.vx), side = st % 2 ? 1 : -1;
           decals.foot(p._rx - Math.sin(ang) * 0.2 * side, p._ry + Math.cos(ang) * 0.2 * side, ang, p.hero.r);
+          if (sp > 3) fx.add('puff', p._rx - Math.sin(ang) * 0.2 * side - p.vx / sp * 0.2, p._ry + Math.cos(ang) * 0.2 * side - p.vy / sp * 0.2, 0.06, -p.vx * 0.12, -p.vy * 0.12, 0.7, 0.28, 0.07 + p.hero.r * 0.06, '#ffffff', 2);
         }
       }
       if (p.dash && p.alive) { decals.track(a.lx, a.ly, p._rx, p._ry, p.hero.r * 0.9); if (Math.random() < 0.6) fx.spray(p._rx, p._ry, 0.1, Math.atan2(-p.dash.dy, -p.dash.dx), 1.2, 1, 4, 0.16); }

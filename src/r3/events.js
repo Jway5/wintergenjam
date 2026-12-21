@@ -79,6 +79,8 @@ export function applyEvent(R, world, e, meId) {
       fx.burst(e.x, e.y, 1.2, 46, 10, 0.34, { life: 1.1, up: 7 });
       for (let i = 0; i < 70; i++) { const a = Math.random() * 6.283, s = 3 + Math.random() * 9; fx.add('dot', e.x, e.y, 1 + Math.random(), Math.cos(a) * s, Math.sin(a) * s, 5 + Math.random() * 7, 1.4 + Math.random(), 0.09, [t.main, t.light, '#ffffff', '#ffd95e'][i % 4], 12); }
       fx.ring(e.x, e.y, 1, 9, 0.7, t.glow, 0.5);
+      // fireworks over the goal
+      for (let k = 0; k < 5; k++) { const ox = (Math.random() - 0.5) * 9, oy = (Math.random() - 0.5) * 8; for (let i = 0; i < 16; i++) { const a = Math.random() * 6.283, s = 2 + Math.random() * 5; fx.add('spark', e.x + ox, e.y + oy, 4 + Math.random() * 2.5, Math.cos(a) * s, Math.sin(a) * s, 1 + Math.random() * 4, 0.7 + Math.random() * 0.7 + k * 0.12, 0.13, [t.main, t.light, '#ffd95e'][i % 3], 5); } }
       cam.addShake(1.4);
       R.cheer[e.team] = 1.25;
       break;

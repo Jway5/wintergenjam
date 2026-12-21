@@ -6,8 +6,8 @@ import { World, DT } from './sim/world.js';
 import { HERO_IDS, HEROES } from './sim/heroes.js';
 import { Bot } from './ai/bot.js';
 import { applyEvent } from './r3/events.js';
-import { sfx, setIntensity } from './audio.js';
-import { len } from './sim/geom.js';
+import { sfx, setIntensity, setScene } from './audio.js';
+import { hear } from './soundscape.js';
 
 export const SKIES = ['day', 'dusk', 'night'];
 export function pickSky(want) { return SKIES.includes(want) ? want : SKIES[(Math.random() * SKIES.length) | 0]; }
@@ -91,27 +91,19 @@ export function presentEvent(e, w, R, hud, meId, quiet) {
   if (hud) hud.event(e, w, meId);
   if (quiet) return;
   const cam = R.cam;
-  const pan = (x) => Math.max(-1, Math.min(1, ((x ?? cam.x) - cam.x) / 14));
-  const gain = (x, y) => { const d = len((x ?? cam.x) - cam.x, (y ?? cam.y) - cam.y); return d > 26 ? 0 : 1 / (1 + d * d * 0.012); };
-  const g = gain(e.x, e.y), p = pan(e.x);
+  const { gain: g, pan: p } = hear(cam, e.x, e.y);
   if (g <= 0 && e.e !== 'giftspawn' && e.e !== 'goal' && e.e !== 'over' && e.e !== 'kill' && e.e !== 'go' && e.e !== 'overtime') return;
   const me = w.byId.get(meId);
   if (e.e === 'dmg' && e.src === meId && e.id !== meId) { R.hitMark = 1; R.hitBig = e.a >= 20; sfx.mark(e.a >= 20); }
   switch (e.e) {
     case 'emote': sfx.ui(); break;
     case 'fire': {
-      if (e.ab === 'basic') sfx.throw(p, g * (e.id === meId ? 1 : 0.6), 0);
-      else if (e.a === 'slide' || e.a === 'hop') sfx.whoosh(p, g);
-      else if (e.a === 'gale') sfx.whoosh(p, g * 1.3);
-      else if (e.a === 'blink') sfx.blink(p, g);
-      else if (e.a === 'wall') sfx.wall(p, g);
-      else if (e.a === 'reflect') sfx.reflect(p, g);
-      else if (e.a === 'campfire') sfx.heal(p, g);
-      else if (e.a === 'howl' || e.a === 'cannon' || e.a === 'dive' || e.a === 'bubble') { /* own sounds below */ }
-      else if (e.a !== 'slam') sfx.throw(p, g, 0.8);
+      const by = w.byId.get(e.id), mine = e.id === meId ? 1 : 0.7;
+      if (e.ab === 'basic') sfx.throw(p, g * mine, by ? by.throwC : 0);
+      else sfx.cast(e.a, p, g * (e.id === meId ? 1 : 0.85));   // wall, slam, cannon, howl, dive and bubble have events of their own
       break;
     }
-    case 'hit': if (e.id === meId) sfx.hurt(); else sfx.hit(p, g, (e.c || 0) > 0.5 || e.k === 'icicle' || e.k === 'boulder'); break;
+    case 'hit': { const big = (e.c || 0) > 0.5 || e.k === 'icicle' || e.k === 'boulder'; if (e.id === meId) sfx.hurt(big); else sfx.hit(p, g, big, e.k); break; }
     case 'puff': sfx.puff(p, g * 0.6); break;
     case 'freeze': sfx.freeze(p, g); break;
     case 'thaw': sfx.thaw(p, g); break;
@@ -120,30 +112,39 @@ export function presentEvent(e, w, R, hud, meId, quiet) {
     case 'crush': sfx.crush(p, g); break;
     case 'slam': sfx.slam(p, g); break;
     case 'rolled': sfx.rolled(p, g); break;
-    case 'popout': sfx.pop(p, g); break;
-    case 'boom': case 'land': sfx.boom(p, g * (e.e === 'land' ? 0.6 : 1)); break;
+    case 'popout': sfx.popout(p, g); break;
+    case 'boom': sfx.boom(p, g); break;
+    case 'land': sfx.land(p, g); break;
+    case 'wall': sfx.wall(p, g); break;
+    case 'bounce': sfx.ricochet(p, g); break;
+    case 'bonk': sfx.land(p, g * 0.8); break;
+    case 'hooked': case 'hookball': sfx.hooked(p, g); break;
+    case 'ballthaw': sfx.thaw(p, g); break;
+    case 'soak': sfx.reflect(p, g * 0.5); break;
+    case 'emerge': sfx.puff(p, g); break;
+    case 'zoneend': if (e.broken) sfx.smash(p, g * 0.8); break;
     case 'reflect': sfx.reflect(p, g); break;
     case 'howl': sfx.howl(p, g); break;
-    case 'build': sfx.wall(p, g); break;
-    case 'shot': sfx.throw(p, g * 0.7, 0.4); break;
-    case 'dive': sfx.whoosh(p, g * (me && e.id !== meId && w.byId.get(e.id) && w.byId.get(e.id).team !== me.team ? 0.4 : 1)); break;
+    case 'build': sfx.build(p, g); break;
+    case 'shot': sfx.shot(p, g * 0.8); break;
+    case 'dive': sfx.dive(p, g * (me && e.id !== meId && w.byId.get(e.id) && w.byId.get(e.id).team !== me.team ? 0.4 : 1)); break;
     case 'bubble': sfx.bubble(p, g); break;
     case 'unshield': if (e.broken) sfx.pop(p, g); break;
     case 'splash': sfx.splash(p, g); break;
-    case 'drift': sfx.wall(p, g); break;
+    case 'drift': sfx.drift(p, g); break;
     case 'root': sfx.squelch(p, g); break;
     case 'heal': if (e.a > 0.5) sfx.heal(p, g); break;
     case 'cocoa': if (e.id === meId) sfx.cocoa(); break;
     case 'gift': sfx.gift(p, e.id === meId ? 1 : g * 0.6); break;
     case 'giftspawn': sfx.jingle(p, Math.max(0.25, g)); break;
     case 'ballfreeze': sfx.freeze(p, g * 1.2); break;
-    case 'smash': sfx.crush(p, g); break;
-    case 'kill': if (e.id === meId) sfx.death(); else if (e.by === meId) sfx.kill(true); else if (g > 0.2) sfx.kill(false); break;
+    case 'smash': sfx.smash(p, g); break;
+    case 'kill': if (e.id === meId) sfx.death(); else if (e.by === meId) sfx.kill(true); else sfx.kill(false, p, Math.max(0.3, g)); break;
     case 'respawn': if (e.id === meId) sfx.respawn(); break;
     case 'goal': sfx.goal(me ? me.team === e.team : true); setIntensity(1); break;
     case 'go': sfx.go(); break;
     case 'overtime': sfx.horn(); setIntensity(1); break;
-    case 'over': if (me) (me.team === e.team ? sfx.win : sfx.lose)(); else sfx.win(); break;
+    case 'over': setScene(!me || me.team === e.team ? 'win' : 'lose'); break;
   }
 }
 

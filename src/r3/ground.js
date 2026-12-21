@@ -14,6 +14,7 @@ export const FLOOR = [
 ];
 
 export const TRAIL = { x0: -36, z0: -18, w: 72, h: 36, px: 2048, py: 1024 };
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 const PARS = /* glsl */`
 uniform sampler2D uTrail; uniform vec4 uTrailRect; uniform vec2 uPond; uniform float uTime;
@@ -234,7 +235,7 @@ export class TrailMap {
   stamp(x, y, rx, ry, ang, depth, soft = 0.45) {
     const i = this.mesh.count;
     if (i >= this.max) return;
-    this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP.set(0, 0, 1), -ang);
+    this.q.setFromAxisAngle(Z_AXIS, -ang);
     this.m.compose(this.p.set(x, -y, 0), this.q, this.s.set(rx, ry, 1));
     this.mesh.setMatrixAt(i, this.m);
     this.k.setXY(i, depth, soft);

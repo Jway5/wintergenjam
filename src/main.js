@@ -7,7 +7,8 @@ import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
 import { setPortraitSource } from './ui/icons.js';
 import { HEROES, HERO_IDS } from './sim/heroes.js';
-import { unlock, setVolume, setMusic, toggleMusic, setIntensity, sfx } from './audio.js';
+import { unlock, preload, rolling, setVolume, setMusic, toggleMusic, setIntensity, setScene } from './audio.js';
+import { soundscape, resetSoundscape } from './soundscape.js';
 import { Net } from './net/net.js';
 
 const canvas = document.getElementById('game');
@@ -43,11 +44,13 @@ const app = {
 
   toMenu() {
     this.leaveNet();
-    this.state = 'menu'; this.match = null; this.paused = false;
+    this.state = 'menu'; this.match = null; this.paused = false; this.quietSound();
     hud.hide(); input.enabled = false; canvas.classList.add('menu');
     if (!this.demo) this.startDemo();
     screens.menu();
   },
+
+  quietSound() { setScene('menu'); setIntensity(0); rolling(0, 0, 0); },
 
   startDemo() {
     const roster = botRoster(5, 1, []);
@@ -122,11 +125,12 @@ const app = {
     this.state = 'play'; this.paused = false;
     screens.clear();
     input.enabled = true; canvas.classList.remove('menu');
-    setIntensity(0);
+    setIntensity(0); resetSoundscape();
+    if (match.world) setScene('battle');
   },
 
   showResults(w) {
-    this.state = 'results';
+    this.state = 'results'; rolling(0, 0, 0);
     input.enabled = false; canvas.classList.add('menu');
     hud.hide();
     const meId = this.match ? this.match.meId : 0;
@@ -162,7 +166,7 @@ const app = {
     this.lobby = lobby;
     if (this.state === 'play' && this.match) return;
     if (this.state !== 'select' || screens.current !== 'select') {
-      this.state = 'select'; this.match = null; this.paused = false;
+      this.state = 'select'; this.match = null; this.paused = false; this.quietSound();
       hud.hide(); input.enabled = false; canvas.classList.add('menu');
       if (!this.demo) this.startDemo();
       screens.select(lobby);
@@ -170,7 +174,7 @@ const app = {
   },
   netError(text) {
     this.leaveNet();
-    this.state = 'menu'; this.match = null; hud.hide(); input.enabled = false; canvas.classList.add('menu');
+    this.state = 'menu'; this.match = null; this.quietSound(); hud.hide(); input.enabled = false; canvas.classList.add('menu');
     if (!this.demo) this.startDemo();
     screens.message('Connection', text, () => this.toMenu());
   },
@@ -180,7 +184,7 @@ const screens = new Screens(document.getElementById('screens'), app);
 app.renderer = R; app.hud = hud; app.input = input; app.screens = screens;
 hud.cam = R.cam; hud.app = app;
 
-setVolume(app.settings.volume); setMusic(app.settings.music);
+preload(); setVolume(app.settings.volume); setMusic(app.settings.music);
 R.setGraphics(q0.get('gfx') || app.settings.gfx || 'auto');
 if (!HEROES[app.settings.hero]) app.settings.hero = HERO_IDS[0];
 
@@ -207,6 +211,7 @@ function loop(now) {
   if (app.match) {
     if (app.paused) { const m = app.match; R.draw(m.world, m.meId, 1, 0, null); }
     else { app.match.frame(dt); R.adapt(dt); }
+    if (app.match && app.match.world && app.state === 'play') soundscape(app.match.world, app.match.meId, R, app.paused);
   } else if (app.demo) {
     app.demo.frame(dt);
     if (app.demo.world.phase === 'over' && app.demo.ended) app.startDemo();
@@ -243,5 +248,4 @@ if (q.get('mphost')) {
 if (q.get('mpjoin')) app.joinRoom(q.get('mpjoin'));
 if (q.has('results')) { const m = app.match || app.demo; for (let i = 0; i < 60 * 60 * 8 && m.world.phase !== 'over'; i++) m.update(1 / 60); R.fx.clear(); app.match = m; app.showResults(m.world); }
 window.__app = app; window.__heroes = HEROES;
-void sfx;
 requestAnimationFrame(loop);

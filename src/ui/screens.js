@@ -24,7 +24,7 @@ export class Screens {
   btn(label, cls, fn) {
     const b = el('button', 'btn ' + (cls || ''), label);
     b.addEventListener('click', () => { sfx.ui(); fn(); });
-    b.addEventListener('mouseenter', () => sfx.ui());
+    b.addEventListener('mouseenter', () => sfx.hover());
     return b;
   }
 
@@ -58,7 +58,7 @@ export class Screens {
     opts.append(this.slider('Sound', audioSettings.volume, (v) => { setVolume(v); s.volume = v; app.save(); }));
     opts.append(this.slider('Music', audioSettings.music, (v) => { setMusic(v); s.music = v; app.save(); }));
     wrap.append(opts);
-    wrap.append(el('div', 'foot', 'Made for Winter GenJam 2026 · theme: snowball · every commit recorded with pylon'));
+    wrap.append(el('div', 'foot', 'Made for Winter GenJam 2026 · theme: snowball · every commit recorded with pylon<br>Music: Emma_MA, SubspaceAudio (Juhani Junkala), cynicmusic, RandomMind (CC0 via OpenGameArt)'));
     this.root.append(wrap);
   }
 

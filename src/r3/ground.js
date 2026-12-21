@@ -26,7 +26,11 @@ float vn( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.
   return mix( mix( h21( i ), h21( i + vec2( 1, 0 ) ), f.x ), mix( h21( i + vec2( 0, 1 ) ), h21( i + vec2( 1, 1 ) ), f.x ), f.y ); }
 float fbm( vec2 p ) { float a = 0.5, s = 0.0; for ( int i = 0; i < 5; i ++ ) { s += a * vn( p ); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
 float fbm3( vec2 p ) { float a = 0.5, s = 0.0; for ( int i = 0; i < 3; i ++ ) { s += a * vn( p ); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+#ifdef LOWQ
+float snowH( vec2 p ) { return fbm3( p * 0.42 ); }
+#else
 float snowH( vec2 p ) { return fbm( p * 0.42 ); }
+#endif
 // distance to the nearest cell border of a Voronoi pattern (cracks in the ice)
 float cracks( vec2 p ) {
   vec2 n = floor( p ), f = fract( p ), mg, mr; float md = 8.0;
@@ -52,7 +56,11 @@ float flat_ = 1.0 - step( 0.06, vWp.y );
 float aa = max( fwidth( gp.x ), fwidth( gp.y ) ) * 1.2 + 0.004;
 float hC = snowH( gp ), hX = snowH( gp + vec2( 0.09, 0.0 ) ), hZ = snowH( gp + vec2( 0.0, 0.09 ) );
 vec2 groundGrad = vec2( hX - hC, hZ - hC ) / 0.09 * 0.42;
+#ifdef LOWQ
+float fine = 0.5;
+#else
 float fine = fbm3( gp * 5.0 );
+#endif
 vec3 snow = mix( uShade, uSnow, 0.55 + 0.45 * hC + ( fine - 0.5 ) * 0.25 );
 float groundRough = 0.94;
 
@@ -111,8 +119,12 @@ if ( ice > 0.0 ) {
   vec3 vw = normalize( cameraPosition - vWp );
   vec2 par = vw.xz / max( 0.3, vw.y );
   float c1 = cracks( gp * 0.5 + 4.0 );
+#ifdef LOWQ
+  float c2 = 1.0; float deep = 0.5;
+#else
   float c2 = cracks( ( gp - par * 0.3 ) * 1.25 + 9.1 );
   float deep = fbm( ( gp - par * 0.7 ) * 0.45 + 2.0 );
+#endif
   vec3 iceC = mix( vec3( 0.10, 0.34, 0.56 ), vec3( 0.36, 0.68, 0.84 ), deep );
   iceC = mix( iceC, vec3( 0.55, 0.82, 0.93 ), ( 1.0 - smoothstep( 0.0, 0.06, c2 ) ) * 0.5 );
   iceC = mix( iceC, vec3( 0.9, 0.97, 1.0 ), ( 1.0 - smoothstep( 0.0, 0.028, c1 ) ) * 0.9 );

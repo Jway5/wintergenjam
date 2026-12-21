@@ -17,13 +17,13 @@ export const SKY = {
   },
   night: {
     label: 'Northern lights', sunColor: '#9fc0ff', sunPower: 0.9, sunDir: [0.5, 1.0, 0.3], zenith: '#0a1a52', horizon: '#1d4f8a', bounce: '#3a5aa0', env: 0.6,
-    snow: '#dfe9ff', shade: '#8fa6dd', sparkle: 0.9, lamps: 1.5, exposure: 1.12, aurora: 1, fog: '#1d2f66', paint: 0.75, bulbs: 2.4,
+    snow: '#dfe9ff', shade: '#8fa6dd', sparkle: 0.9, lamps: 1.1, exposure: 1.12, aurora: 1, fog: '#1d2f66', paint: 0.75, bulbs: 2.4,
   },
 };
 
 // Which way a generated model looks when it comes out of the pipeline (turned here so that
 // "front" is the same for all of them).
-export const YAW = {};
+export const YAW = { cannon: 2.25 };   // the cannon's muzzle, so that it can be aimed
 
 const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color();

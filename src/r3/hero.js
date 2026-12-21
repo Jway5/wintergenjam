@@ -254,6 +254,9 @@ export class HeroModel {
       mixPose(p, p, this.last, k, 0, full ? N : LL); // upper body only unless it is a full-body move
     }
     if (s.hitAge < 0.28) { c.set(p); flinchPose(c, 1 - s.hitAge / 0.28); mixPose(p, p, c, 1, HIPR, AL); }
+    // a short lag takes the snap out of changes from one move to the next
+    if (dt > 0 && this.smooth) { const k = Math.min(1, dt * 30), sm = this.smooth; for (let i = 0; i < N; i++) { sm[i] += (p[i] - sm[i]) * k; p[i] = sm[i]; } }
+    else { this.smooth = this.smooth || new Float32Array(N); this.smooth.set(p); }
 
     // ---- apply
     const H = 1; // bone offsets are in model units (height 1)
@@ -269,7 +272,10 @@ export class HeroModel {
     // ---- world transform
     const g = this.group;
     g.position.set(s.x, s.z || 0, s.y);
-    g.rotation.y = Math.PI / 2 - s.face;
+    // turn quickly, but not in a single frame
+    const want = Math.PI / 2 - s.face;
+    if (dt > 0 && this.yaw !== undefined && !s.stuck) { let d = want - this.yaw; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2; this.yaw += d * Math.min(1, dt * 24); } else this.yaw = want;
+    g.rotation.set(0, this.yaw, 0);
     let tilt = p[TILT], roll = p[ROLL], lift = 0;
     if (s.slide) { tilt = 1.32; lift = this.height * 0.16; }
     if (s.stuck) tilt = 0;

@@ -124,9 +124,18 @@ export class Renderer {
       const sh = this.stage.sun.shadow, size = low ? 1024 : 2048;
       if (sh.mapSize.x !== size) { sh.mapSize.set(size, size); if (sh.map) { sh.map.dispose(); sh.map = null; } }
       this.stage.snowfall.material.uniforms.uAmount.value = low ? 0.6 : 1;
+      this.cheapGround(low);
       if (this.bloom) this.bloom.enabled = true;
     }
     this.w = 0; this.resize();
+  }
+
+  cheapGround(on) {
+    const m = this.stage.groundMat, has = !!(m.defines && m.defines.LOWQ);
+    if (on === has) return;
+    m.defines = m.defines || {};
+    if (on) m.defines.LOWQ = 1; else delete m.defines.LOWQ;
+    m.needsUpdate = true;
   }
 
   // Lower the resolution step by step when the machine cannot keep up.
@@ -136,7 +145,7 @@ export class Renderer {
     if (this.slowFrames > 75) {
       this.slowFrames = 0;
       if (this.quality > 0.7) this.quality = Math.max(0.7, this.quality - 0.15);
-      else if (this.fancy) { this.fancy = false; this.bloom.enabled = false; }
+      else if (this.fancy) { this.fancy = false; this.bloom.enabled = false; this.cheapGround(true); }
       else if (this.quality > 0.5) this.quality = 0.5;
       this.resize();
     }

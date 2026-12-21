@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEAM_COLORS } from './mat.js';
-import { glowTexture } from './stage.js';
+import { glowTexture, YAW } from './stage.js';
 
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _ax = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const hashf = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -213,7 +213,7 @@ export class Things {
         const grow = Math.min(1, (born + 2) / 12);
         const kick = Math.max(0, Math.min(1, ((z.next ?? 0) - (z.rate ?? 42) + 8) / 8)) * 0.14;
         o.scale.copy(base).multiplyScalar(grow * (0.5 + 0.5 * fade));
-        o.rotation.y = -(z.ang || 0) + (o.userData.yaw || 0);
+        o.rotation.y = -(z.ang || 0) + (YAW.cannon || 0);
         o.position.set(z.x - Math.cos(z.ang || 0) * kick, 0, z.y - Math.sin(z.ang || 0) * kick);
         marks.ring(z.x, z.y, 0.95, 0.1, tc, 0.8 * fade);
       } else if (z.kind === 'fire') {
